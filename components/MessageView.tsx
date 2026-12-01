@@ -1,5 +1,7 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomableImage";
+
 import { memo, useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { ArrowDown, Check, ChevronDown, Copy, File as FileIcon, FileText, GitFork, Undo2 } from "lucide-react";
 import { MarkdownBody } from "./MarkdownBody";
@@ -425,8 +427,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onNavigate, hour12
                 const src = imageSource(img);
                 if (!src) return null;
                 return (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <ZoomableImage
                     key={i}
                     src={src}
                     alt=""
@@ -1465,8 +1466,7 @@ function CustomMessageView({ message, cwd, onOpenFile, hour12 }: { message: Cust
                   const src = imageSource(img);
                   if (!src) return null;
                   return (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <ZoomableImage
                       key={i}
                       src={src}
                       alt=""

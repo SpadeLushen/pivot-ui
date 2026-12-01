@@ -74,6 +74,7 @@ const zh: Record<string, string> = {
   "general.saving": "保存中...",
   "general.saved": "已保存",
   "general.cancel": "取消",
+  "general.imagePreview": "图片预览",
   "general.close": "关闭",
   "general.delete": "删除",
   "general.deleting": "删除中...",

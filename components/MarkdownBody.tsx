@@ -1,5 +1,7 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomableImage";
+
 import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { SyntaxHighlighter } from "@/lib/prism-highlighter";
@@ -26,6 +28,10 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
   // ReactMarkdown treats each renderer function as a component type. Recreating
   // them on hover/stream updates unmounts text nodes and invalidates selections.
   const components = useMemo<Components>(() => ({
+          img({ ...props }) {
+            delete props.node;
+            return <ZoomableImage {...props} />;
+          },
           p({ children, ...props }) {
             delete props.node;
             if (inline) return <span>{children}</span>;

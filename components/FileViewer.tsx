@@ -1,5 +1,7 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomableImage";
+
 import { useEffect, useState, useRef, useCallback, type MouseEvent } from "react";
 import { Download } from "lucide-react";
 import { SyntaxHighlighter } from "@/lib/prism-highlighter";
@@ -195,8 +197,7 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
         {error ? (
           <div style={{ color: "#f87171", fontSize: 13 }}>{error}</div>
         ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <ZoomableImage
             src={src}
             alt={filePath}
             onLoad={(e) => {
@@ -779,7 +780,7 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile }: Props) {
                     ? resolveLocalFileHref(src, markdownDirectory, cwd ?? markdownDirectory)
                     : null;
                   return (
-                    <img
+                    <ZoomableImage
                       src={localImage ? getFileApiUrl(localImage, "read", sourceSessionId) : src}
                       alt={alt ?? ""}
                       {...props}

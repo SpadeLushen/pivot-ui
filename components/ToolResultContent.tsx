@@ -1,5 +1,7 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomableImage";
+
 import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { imageSource } from "@/lib/message-images";
@@ -59,8 +61,7 @@ function ResultImage({ src, flat = false }: { src: string; flat?: boolean }) {
           {src && <button onClick={() => { setFailedSource(null); setAttempt((value) => value + 1); }} style={{ marginLeft: 8, color: "var(--accent)", border: "none", background: "none", cursor: "pointer" }}>{t("message.retryToolImage")}</button>}
         </div>
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={attempt} src={src} alt={t("message.toolImage")} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedSource(src)} style={{ display: "block", maxWidth: "100%", maxHeight: 400, minHeight: 80, objectFit: "contain", borderRadius: 6, border: "1px solid var(--border)" }} />
+        <ZoomableImage key={attempt} src={src} alt={t("message.toolImage")} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedSource(src)} style={{ display: "block", maxWidth: "100%", maxHeight: 400, minHeight: 80, objectFit: "contain", borderRadius: 6, border: "1px solid var(--border)" }} />
       )}
     </div>
   );

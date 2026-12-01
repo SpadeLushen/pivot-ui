@@ -1,5 +1,7 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomableImage";
+
 import React, { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo, useImperativeHandle, forwardRef, KeyboardEvent } from "react";
 import type { BuiltinSlashCommandResult, CompactResultInfo, QueuedMessages, SlashCommandInfo } from "@/hooks/useAgentSession";
 import type { SlashArgumentCompletion } from "@/lib/pi-types";
@@ -1426,8 +1428,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               // card dominating. Multiple attachments share one row.
               <div key={att.id} style={{ position: "relative", flexShrink: 0, width: "fit-content", maxWidth: "100%" }}>
                 {att.status === "ready" && att.previewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <ZoomableImage
                     src={att.previewUrl}
                     alt=""
                     title={att.name}

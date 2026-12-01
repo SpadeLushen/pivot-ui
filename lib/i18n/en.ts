@@ -72,6 +72,7 @@ const en: Record<string, string> = {
   "general.saving": "Saving...",
   "general.saved": "Saved",
   "general.cancel": "Cancel",
+  "general.imagePreview": "Image preview",
   "general.close": "Close",
   "general.delete": "Delete",
   "general.deleting": "Deleting...",
