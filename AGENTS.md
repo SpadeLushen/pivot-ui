@@ -185,6 +185,10 @@ hooks/
 - `globalThis` survives Next.js hot-reload; plain module-level Map does not
 - Idle timeout defaults to 10 minutes. Shared Behavior preferences can change the duration or disable it for live and future wrappers. Background `cache_warm` usage updates accounting but never renews this timeout. A bound SDK 1.6 session emits `session_start` and `resources_discover` on reload; do not bind it a second time. Wait for abort, extension shutdown, disposal and credential settlement before reopening the same ID. Concurrent `startRpcSession()` calls share a single start Promise (`globalThis.__piStartLocks`)
 
+### Model HTTP transport (`lib/model-http-transport.ts`)
+- `instrumentation.node.ts` installs one pass-through global fetch router before any session or extension loads. Each wrapper runs `modelRuntime.streamSimple` inside an AsyncLocalStorage context; only requests reaching the router inside that context use the session dispatcher (`httpIdleTimeoutMs`, global `httpProxy` when no proxy env exists, loopback direct). Everything else, and requests that already carry an upstream `dispatcher`, use the original fetch.
+- Never inject `options.fetch` or call npm `undici.fetch` directly for model requests: fetch-wrapping extensions (billion-context, pi-proxy) must stay above the router. Never call `setGlobalDispatcher`/`undici.install()` in the Next.js process.
+
 ### Shared user preferences
 - Shared preferences live in `~/.pivot-ui/preferences.json`, including `theme`, `locale`, `tool-preset`, `sound-enabled`, `tps-enabled`, `cost-enabled` (defaults to `true` and controls turn-footer/top-bar cost display), `enter-behavior`, `time-format`, and `default-workspace-parent` (defaults to `~/pivot-default-workspaces`). `tool-preset` is retained as dormant legacy data; it does not control sessions.
 - The browser reads and updates them through `/api/preferences`; updates are serialized server-side, and open clients refresh on focus and periodically. Device-local UI state such as panel tabs remains in `localStorage`.

@@ -55,7 +55,7 @@ ChatInput
 `rpc-manager.ts` 是运行时的唯一入口。它按 session id 缓存一个
 `AgentSessionWrapper`，默认在空闲 10 分钟后释放（可在「行为」调整或关闭），避免热重载或并发请求创建重复会话。
 
-「行为」中的模型响应 HTTP 空闲超时单独写入 Pi 全局 `settings.json` 的 `httpIdleTimeoutMs`。界面单位为秒，默认 300，0 表示关闭。模型 HTTP 连接使用会话自己的连接池，不修改 Next.js 的全局 fetch。受信任项目的 Pi 设置可覆盖全局默认值；Provider 自己的请求期限仍然适用。
+「行为」中的模型响应 HTTP 空闲超时单独写入 Pi 全局 `settings.json` 的 `httpIdleTimeoutMs`。界面单位为秒，默认 300，0 表示关闭。服务启动时 `instrumentation.node.ts` 先安装一个透传的全局 fetch 路由器；会话在 AsyncLocalStorage 上下文中调用 `streamSimple`，只有该上下文内到达链底的模型请求才使用会话自己的连接池，其余请求（包括 Next.js 自身）走原 fetch。改写 `globalThis.fetch` 的扩展（如 billion-context、pi-proxy）位于路由器之上，仍能拦截模型请求；自带 dispatcher 的请求交还原 fetch。Pi 全局 `httpProxy` 设置在没有代理环境变量时用于会话连接池，回环地址始终直连。受信任项目的 Pi 设置可覆盖全局默认值；Provider 自己的请求期限仍然适用。
 
 ## 四层分别做什么
 
