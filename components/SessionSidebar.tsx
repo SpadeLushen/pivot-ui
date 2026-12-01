@@ -30,6 +30,8 @@ interface Props {
   showChildren?: boolean;
   onChildListClick?: (child:SessionInfo)=>void;
   selectedSessionId: string | null;
+  selectedSessionIsSubagent?: boolean;
+  visibleChildSessionId?: string | null;
   onSelectSession: (session: SessionInfo) => void;
   onSessionRenamed?: (sessionId: string, name: string | undefined) => void;
   onNewSession?: (sessionId: string, cwd: string, projectRoot?: string) => void;
@@ -474,7 +476,7 @@ function SidebarNavigationAction({ label, disabled, onClick, children }: { label
   );
 }
 
-export function SessionSidebar({ childLayout="branch",showChildren=true,onChildListClick,selectedSessionId, onSelectSession, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
+export function SessionSidebar({ childLayout="branch",showChildren=true,onChildListClick,selectedSessionId, selectedSessionIsSubagent = false, visibleChildSessionId = null, onSelectSession, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const { preferences } = usePreferences();
@@ -634,12 +636,12 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   }, [loadSessions]);
 
   useEffect(() => {
-    const markRead = () => {
-      const id = selectedSessionId;
-      if (!id || document.visibilityState !== "visible" || runningSessionIds.has(id) || pendingReadRef.current.has(id)) return;
+    const markSessionRead = (id: string, isSubagent: boolean) => {
+      if (document.visibilityState !== "visible" || runningSessionIds.has(id) || pendingReadRef.current.has(id)) return;
       const status = unreadSessions[id];
-      if (subagentSessionIds.has(id)) return;
-      if (status !== "success" && status !== "error") return;
+      // Native subagents never surface "success" unread dots, so only clear their
+      // failure ("error") flag when viewed; ordinary sessions clear both.
+      if (isSubagent ? status !== "error" : (status !== "success" && status !== "error")) return;
       pendingReadRef.current.add(id);
       setReadPending((previous) => new Set(previous).add(id));
       void fetch(`/api/sessions/${encodeURIComponent(id)}/read`, { method: "POST" })
@@ -658,10 +660,18 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
           setReadPending((previous) => { const next = new Set(previous); next.delete(id); return next; });
         });
     };
+    const markRead = () => {
+      if (selectedSessionId) {
+        markSessionRead(selectedSessionId, selectedSessionIsSubagent || subagentSessionIds.has(selectedSessionId));
+      }
+      if (visibleChildSessionId && visibleChildSessionId !== selectedSessionId) {
+        markSessionRead(visibleChildSessionId, true);
+      }
+    };
     markRead();
     document.addEventListener("visibilitychange", markRead);
     return () => document.removeEventListener("visibilitychange", markRead);
-  }, [selectedSessionId, runningSessionIds, unreadSessions, subagentSessionIds]);
+  }, [selectedSessionId, selectedSessionIsSubagent, visibleChildSessionId, runningSessionIds, unreadSessions, subagentSessionIds]);
 
   useEffect(() => {
     if (explorerRefreshKey !== undefined) setExplorerKey((k) => k + 1);

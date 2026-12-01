@@ -30,6 +30,7 @@ interface Props {
   onSessionNameChange?: (sessionId: string, name: string | undefined) => void;
   renamedSession?: { sessionId: string; name: string | undefined; seq: number } | null;
   onChildAgentEnd?: () => void;
+  onVisibleChildChange?: (childId: string | null) => void;
   workspaceCwd: string | null;
   workspaceProjectRoot: string | null;
   sourceSessionId: string | null;
@@ -287,6 +288,7 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
   onSessionNameChange,
   renamedSession,
   onChildAgentEnd,
+  onVisibleChildChange,
   explorerRefreshKey,
   sessionListRefreshKey,
   onAtMention,
@@ -894,6 +896,21 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
   const activeSubagentSameAsMain = Boolean(
     activeSubagentTab && sourceSessionId && activeSubagentTab.childId === sourceSessionId,
   );
+  const visibleChildId = panelOpen
+    && activeSubagentTab
+    && !activeSubagentSameAsMain
+    && !activeSubagentCwdMismatch
+    && Boolean(activeSubagentItem?.info ?? activeSubagentFallback)
+    ? activeSubagentTab.childId
+    : null;
+
+  useEffect(() => {
+    onVisibleChildChange?.(visibleChildId);
+  }, [onVisibleChildChange, visibleChildId]);
+
+  useEffect(() => () => {
+    onVisibleChildChange?.(null);
+  }, [onVisibleChildChange]);
 
   return (
     <>

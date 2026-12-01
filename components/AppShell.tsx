@@ -231,6 +231,7 @@ export function AppShell() {
   }, []);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
   const [childOpen, setChildOpen] = useState<ChildOpenRequest>();
+  const [rightPanelChildId, setRightPanelChildId] = useState<string | null>(null);
   const childNavSeqRef = useRef(0);
   const [childDisplay, setChildDisplay] = useState({ showInList: true, listLayout: "branch" as "branch" | "flat", openTarget: "main" as "main" | "right" });
   useEffect(() => {
@@ -730,6 +731,8 @@ export function AppShell() {
     <>
       {sessionRestoreReady && <SessionSidebar
         selectedSessionId={selectedSession?.id ?? null}
+        selectedSessionIsSubagent={Boolean(selectedSession?.subagent)}
+        visibleChildSessionId={rightPanelChildId}
         onSelectSession={handleSelectSession}
         childLayout={childDisplay.listLayout}
         showChildren={childDisplay.showInList}
@@ -1497,6 +1500,7 @@ export function AppShell() {
         onSessionNameChange={handleSessionNameChange}
         renamedSession={childTitleUpdate}
         onChildAgentEnd={() => setRefreshKey((k) => k + 1)}
+        onVisibleChildChange={setRightPanelChildId}
         workspaceCwd={rightPanelCwd}
         workspaceProjectRoot={rightPanelProjectRoot}
         sourceSessionId={selectedSession?.id ?? null}
