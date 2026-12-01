@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Palette, SunMoon, Globe, Cpu, Database, ChartNoAxesCombined, GitFork, Keyboard, Clock, X } from "lucide-react";
+import { Palette, SunMoon, Globe, Cpu, Database, ChartNoAxesCombined, GitFork, Keyboard, Clock, Bot, X } from "lucide-react";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useBackdropDismiss } from "@/hooks/useBackdropDismiss";
@@ -13,8 +13,10 @@ import { ModelsConfigTab } from "./ModelsConfig";
 import { ModelHttpTimeoutSettings } from "./ModelHttpTimeoutSettings";
 import { IdleTimeoutSettings } from "./IdleTimeoutSettings";
 import { StorageSettings } from "./StorageSettings";
+import { SubagentsSettings } from "./SubagentsSettings";
+import { getSubagentsCopy } from "@/lib/i18n/subagents";
 
-type SettingsTab = "appearance" | "behavior" | "models" | "storage";
+type SettingsTab = "appearance" | "behavior" | "models" | "storage" | "subagents";
 
 interface SettingsModalProps {
   onClose: () => void;
@@ -29,9 +31,10 @@ interface SettingsModalProps {
   onTimeFormatChange: (format: TimeFormat) => void;
   enterBehavior: "steer" | "followUp";
   onEnterBehaviorChange: (behavior: "steer" | "followUp") => void;
+  workspaceCwd?: string | null;
 }
 
-export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, showTurnTps, onTurnTpsToggle, showCost, onCostToggle, timeFormat, onTimeFormatChange, enterBehavior, onEnterBehaviorChange }: SettingsModalProps) {
+export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, showTurnTps, onTurnTpsToggle, showCost, onCostToggle, timeFormat, onTimeFormatChange, enterBehavior, onEnterBehaviorChange, workspaceCwd }: SettingsModalProps) {
   const backdrop = useBackdropDismiss(onClose);
   const isMobile = useIsMobile();
   const { t, locale, setLocale } = useI18n();
@@ -60,6 +63,7 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
     { id: "behavior", label: t("settings.behavior"), icon: <Keyboard size={15} strokeWidth={1.8} aria-hidden="true" /> },
     { id: "storage", label: t("settings.storage"), icon: <Database size={15} strokeWidth={1.8} aria-hidden="true" /> },
     { id: "models", label: t("settings.models"), icon: <Cpu size={15} strokeWidth={1.8} aria-hidden="true" /> },
+    { id: "subagents", label: getSubagentsCopy(locale).tabLabel, icon: <Bot size={15} strokeWidth={1.8} aria-hidden="true" /> },
   ];
 
   const selectTab = (next: SettingsTab) => {
@@ -145,7 +149,7 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
             display: "flex",
             borderBottom: "1px solid var(--border)",
             flexShrink: 0,
-            padding: "0 12px",
+            padding: isMobile ? "0 6px" : "0 12px",
             overflowX: "auto",
             background: "var(--bg-panel)",
           }}
@@ -160,8 +164,10 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 6,
-                  padding: "10px 16px",
+                  justifyContent: isMobile ? "center" : undefined,
+                  flex: isMobile ? "1 0 auto" : undefined,
+                  gap: isMobile ? 0 : 6,
+                  padding: isMobile ? "10px 6px" : "10px 16px",
                   background: "none",
                   border: "none",
                   borderBottom: isActive ? "2px solid var(--accent)" : "2px solid transparent",
@@ -170,7 +176,6 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
                   fontSize: 13,
                   fontWeight: isActive ? 600 : 400,
                   transition: "color 0.12s, border-color 0.12s",
-                  marginBottom: -1,
                   whiteSpace: "nowrap",
                 }}
                 onMouseEnter={(e) => {
@@ -180,7 +185,7 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
                   if (!isActive) e.currentTarget.style.color = "var(--text-muted)";
                 }}
               >
-                {tab.icon}
+                {!isMobile && tab.icon}
                 <span>{tab.label}</span>
               </button>
             );
@@ -558,6 +563,11 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
                 onClose={onClose}
                 onChanged={onModelsChanged}
               />
+            </div>
+          )}
+          {visitedTabs.includes("subagents") && (
+            <div hidden={activeTab !== "subagents"} style={{ height: "100%", overflow: "hidden" }}>
+              <SubagentsSettings active={activeTab === "subagents"} workspaceCwd={workspaceCwd} />
             </div>
           )}
         </div>
