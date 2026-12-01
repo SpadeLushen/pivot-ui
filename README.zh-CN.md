@@ -34,6 +34,7 @@ Pivot UI 是 [agegr/pi-web](https://github.com/agegr/pi-web) 的独立维护 For
 
 - **Worktree**：从工作区切换器创建、切换和删除 Git Worktree；关联 Worktree 的会话仍会归到同一个项目下。
 - **项目终端**：为当前项目打开可持续使用的终端标签，带命令历史和收藏，在工作区内切换时仍可继续使用。
+- **[原生 Subagents](docs/native-subagents.zh-CN.md)**：按角色派生持久子会话，在右栏查看进度、追加消息并应答该会话的扩展审批。
 - **模型和认证**：选择已配置模型，在界面中管理 API key、OAuth/设备码登录，并测试模型连接。
 - **Skills、Plugins 和 Tools**：搜索和安装 Skills，管理包插件，通过 Tools 管理原生 MCP、内建／扩展工具的开关和 exposure，以及工作区 Packs。
 - **舒适阅读**：可在浅色、深色和护眼主题之间切换。

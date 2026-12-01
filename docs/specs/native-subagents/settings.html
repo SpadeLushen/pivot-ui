@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>设置 - Subagents · Pivot</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-canvas: #eef0f4;
+  --bg-panel: #f8f9fb;
+  --bg-hover: #f1f3f6;
+  --bg-selected: #e8f2ff;
+  --border: #e5e5ea;
+  --border-subtle: #eceef2;
+  --text: #1c1c1e;
+  --text-muted: #636366;
+  --text-dim: #8e8e93;
+  --accent: #007aff;
+  --accent-hover: #0066d6;
+  --accent-soft: rgba(0, 122, 255, 0.1);
+  --danger: #d92d20;
+  --danger-soft: rgba(217, 45, 32, 0.08);
+  --success: #18794e;
+  --success-soft: rgba(24, 121, 78, 0.1);
+  --warn: #b25e09;
+  --warn-soft: rgba(178, 94, 9, 0.11);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.backdrop {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal {
+  width: min(860px, 100%);
+  height: min(680px, calc(100vh - 32px));
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal[hidden], .reopen-wrap[hidden], .role-editor-empty[hidden] {
+  display: none;
+}
+
+.modal-header {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tag.mono {
+  font-family: var(--font-mono);
+}
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.modal-tabs {
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.tab-btn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tab-btn[aria-selected="true"] {
+  color: var(--accent);
+}
+
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.tab-btn:disabled {
+  color: var(--text-dim);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  flex: 0 0 auto;
+}
+
+.settings-card {
+  background: var(--bg-panel);
+}
+
+.settings-row {
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.control-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.control-label.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.row-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+}
+
+.switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch-track {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: #d1d1d6;
+  transition: background-color 0.14s ease;
+  flex: 0 0 auto;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 0.14s ease;
+}
+
+.switch-input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch-input:checked + .switch-track::after {
+  transform: translateX(14px);
+}
+
+.switch-input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-state {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 36px;
+}
+
+.switch-state.on {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.seg-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: #eaedf2;
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.seg-group.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.seg-opt {
+  position: relative;
+  display: inline-flex;
+}
+
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.seg-input:checked + .seg-btn {
+  background: var(--bg);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.seg-input:disabled + .seg-btn {
+  cursor: not-allowed;
+  color: var(--text-dim);
+  box-shadow: none;
+}
+
+.seg-input:disabled:checked + .seg-btn {
+  background: #f4f5f7;
+  color: var(--text-muted);
+}
+
+.seg-input:focus-visible + .seg-btn {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.num-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input, .select, .textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 0 8px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.input, .select {
+  height: 29px;
+  font-size: 12.5px;
+}
+
+.input.mono, .select.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.input.num-sm {
+  width: 64px;
+  height: 27px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.textarea {
+  padding: 6px 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 58px;
+}
+
+.input:hover, .select:hover, .textarea:hover {
+  border-color: #cfd1d8;
+}
+
+.input:focus, .select:focus, .textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.18);
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(217, 45, 32, 0.12);
+}
+
+.field-error {
+  font-size: 11px;
+  color: var(--danger);
+  line-height: 1.25;
+}
+
+.field-error:empty {
+  display: none;
+}
+
+.whitelist-head {
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.whitelist-body {
+  padding: 7px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.chip-row-label {
+  flex: 0 0 42px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.chip-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chip-empty {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.ext-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.ext-chip:hover {
+  background: var(--bg-hover);
+  border-color: #cfd1d8;
+}
+
+.ext-chip.selected {
+  background: var(--bg-selected);
+  border-color: rgba(0, 122, 255, 0.35);
+  color: #0056b3;
+}
+
+.ext-chip.selected:hover {
+  background: #dcebff;
+}
+
+.ext-chip .ext-ver {
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+
+.ext-chip.selected .ext-ver {
+  color: rgba(0, 86, 179, 0.72);
+}
+
+.ext-chip .ext-act {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.roles-card {
+  flex: 1 1 auto;
+  min-height: 300px;
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.roles-sidebar {
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.roles-sidebar-head {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roles-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.role-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.role-item:hover {
+  background: var(--bg-hover);
+}
+
+.role-item[aria-selected="true"] {
+  background: var(--bg-selected);
+  border-color: rgba(0, 122, 255, 0.32);
+}
+
+.role-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.role-item-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-item[aria-selected="true"] .role-item-name {
+  color: #0056b3;
+}
+
+.role-item-name.untitled {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-style: italic;
+  color: var(--text-dim);
+}
+
+.role-err-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex: 0 0 auto;
+}
+
+.role-item-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roles-empty {
+  padding: 20px 10px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.role-editor {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.role-editor-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-dim);
+  padding: 24px;
+}
+
+.role-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.role-editor-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delete-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.field.span-2 {
+  grid-column: 1 / -1;
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.tools-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.tool-checks {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tool-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tool-opt:hover {
+  background: var(--bg-hover);
+}
+
+.tool-opt input {
+  margin: 0;
+  accent-color: var(--accent);
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
+}
+
+.tool-opt.checked {
+  background: var(--bg-selected);
+  border-color: rgba(0, 122, 255, 0.35);
+  color: #0056b3;
+}
+
+.btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-accent-soft {
+  background: var(--accent-soft);
+  border-color: rgba(0, 122, 255, 0.25);
+  color: var(--accent);
+}
+
+.btn-accent-soft:hover:not(:disabled) {
+  background: rgba(0, 122, 255, 0.16);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #b42318;
+  border-color: #b42318;
+}
+
+.modal-footer {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.footer-left, .footer-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.status-pill:empty {
+  display: none;
+}
+
+.status-pill.dirty {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.status-pill.saved {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.status-pill.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.status-pill.neutral {
+  background: #eaedf2;
+  color: var(--text-muted);
+}
+
+.reopen-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+button:focus-visible,
+a:focus-visible,
+.role-item:focus-visible,
+.ext-chip:focus-visible,
+.tab-btn:focus-visible,
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 720px) {
+  .backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .row-sep {
+    display: none;
+  }
+
+  .roles-card {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .roles-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .roles-list {
+    max-height: 148px;
+  }
+
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field.span-2 {
+    grid-column: auto;
+  }
+
+  .modal-footer {
+    padding: 8px 12px;
+  }
+}
+</style>
+</head>
+<body>
+<div class="backdrop">
+  <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <header class="modal-header">
+      <div class="modal-title-group">
+        <h1 id="settings-title" class="modal-title">设置</h1>
+        <span class="tag mono">pivot-ui</span>
+      </div>
+      <button type="button" id="close-modal-btn" class="icon-btn" aria-label="关闭设置" title="关闭">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+          <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <nav class="modal-tabs" role="tablist" aria-label="设置分类">
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-disabled="true" disabled>外观</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-disabled="true" disabled>行为</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-disabled="true" disabled>存储</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-disabled="true" disabled>Models</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-subagents" aria-selected="true" aria-controls="panel-subagents">Subagents</button>
+    </nav>
+
+    <main id="panel-subagents" class="modal-body" role="tabpanel" aria-labelledby="tab-subagents">
+      <section class="card settings-card" aria-label="Subagents 基础与列表显示">
+        <div class="settings-row">
+          <label class="control-group switch-wrap" for="opt-enabled">
+            <span class="control-label">原生 Subagents</span>
+            <input type="checkbox" id="opt-enabled" class="sr-only switch-input" role="switch">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span id="opt-enabled-state" class="switch-state">已启用</span>
+          </label>
+
+          <span class="row-sep" aria-hidden="true"></span>
+
+          <div class="control-group">
+            <label class="control-label" for="opt-max-concurrent">每个父会话的并发上限</label>
+            <div class="num-input-wrap">
+              <input type="number" id="opt-max-concurrent" class="input num-sm" min="1" max="16" step="1" inputmode="numeric">
+              <span id="err-max-concurrent" class="field-error" role="alert"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <label class="control-group switch-wrap" for="opt-show-list">
+            <span class="control-label">会话列表显示</span>
+            <input type="checkbox" id="opt-show-list" class="sr-only switch-input" role="switch">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span id="opt-show-list-state" class="switch-state">显示</span>
+          </label>
+
+          <span class="row-sep" aria-hidden="true"></span>
+
+          <div class="control-group">
+            <span id="lbl-layout" class="control-label">展示层级</span>
+            <div id="seg-layout" class="seg-group" role="radiogroup" aria-labelledby="lbl-layout">
+              <label class="seg-opt">
+                <input type="radio" name="listLayout" value="flat" class="sr-only seg-input">
+                <span class="seg-btn">平级</span>
+              </label>
+              <label class="seg-opt">
+                <input type="radio" name="listLayout" value="branch" class="sr-only seg-input">
+                <span class="seg-btn">分支</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span id="lbl-target" class="control-label">列表打开位置</span>
+            <div id="seg-target" class="seg-group" role="radiogroup" aria-labelledby="lbl-target">
+              <label class="seg-opt">
+                <input type="radio" name="openTarget" value="main" class="sr-only seg-input">
+                <span class="seg-btn">主区</span>
+              </label>
+              <label class="seg-opt">
+                <input type="radio" name="openTarget" value="right" class="sr-only seg-input">
+                <span class="seg-btn">右栏</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="子会话扩展白名单">
+        <div class="whitelist-head">
+          <span class="section-title">子会话扩展白名单</span>
+          <span id="ext-count-tag" class="tag mono">1 / 5</span>
+        </div>
+        <div class="whitelist-body">
+          <div class="chip-row">
+            <span class="chip-row-label">已加入</span>
+            <div id="ext-selected-list" class="chip-list"></div>
+          </div>
+          <div class="chip-row">
+            <span class="chip-row-label">已安装</span>
+            <div id="ext-available-list" class="chip-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card roles-card" aria-label="角色配置">
+        <aside class="roles-sidebar">
+          <div class="roles-sidebar-head">
+            <div class="modal-title-group">
+              <span class="section-title">角色</span>
+              <span id="roles-count-tag" class="tag mono">2</span>
+            </div>
+            <button type="button" id="add-role-btn" class="btn btn-sm btn-accent-soft">+ 新增</button>
+          </div>
+          <div id="roles-list" class="roles-list" role="listbox" aria-label="角色列表"></div>
+        </aside>
+
+        <div class="role-editor">
+          <div id="role-editor-empty" class="role-editor-empty" hidden>
+            <span>暂无角色</span>
+            <button type="button" id="empty-add-role-btn" class="btn btn-accent-soft">+ 新增角色</button>
+          </div>
+
+          <div id="role-editor-content">
+            <div class="role-editor-head">
+              <div id="role-editor-title" class="role-editor-title">frontend</div>
+              <div id="role-delete-wrap" class="delete-actions"></div>
+            </div>
+
+            <div class="form-grid" style="margin-top: 8px;">
+              <div class="field">
+                <div class="field-head">
+                  <label class="field-label" for="role-name">角色名</label>
+                  <span id="err-role-name" class="field-error" role="alert"></span>
+                </div>
+                <input type="text" id="role-name" class="input mono" placeholder="frontend" autocomplete="off">
+              </div>
+
+              <div class="field">
+                <div class="field-head">
+                  <label class="field-label" for="role-thinking">思考强度</label>
+                </div>
+                <select id="role-thinking" class="select mono">
+                  <option value="auto">auto</option>
+                  <option value="off">off</option>
+                  <option value="minimal">minimal</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                  <option value="xhigh">xhigh</option>
+                </select>
+              </div>
+
+              <div class="field span-2">
+                <div class="field-head">
+                  <label class="field-label" for="role-desc">主代理看到的描述</label>
+                  <span id="err-role-desc" class="field-error" role="alert"></span>
+                </div>
+                <input type="text" id="role-desc" class="input" autocomplete="off">
+              </div>
+
+              <div class="field">
+                <div class="field-head">
+                  <label class="field-label" for="role-provider">Provider</label>
+                  <span id="err-role-provider" class="field-error" role="alert"></span>
+                </div>
+                <input type="text" id="role-provider" class="input mono" list="provider-options" placeholder="anthropic" autocomplete="off">
+              </div>
+
+              <div class="field">
+                <div class="field-head">
+                  <label class="field-label" for="role-model">Model ID</label>
+                  <span id="err-role-model" class="field-error" role="alert"></span>
+                </div>
+                <input type="text" id="role-model" class="input mono" list="model-options" placeholder="claude-sonnet-4-6" autocomplete="off">
+              </div>
+
+              <div class="field span-2">
+                <div class="tools-inline">
+                  <span class="field-label">工作工具</span>
+                  <div class="tool-checks" role="group" aria-label="工作工具">
+                    <label class="tool-opt" data-tool-wrap="read">
+                      <input type="checkbox" name="roleTool" value="read">
+                      <span>read</span>
+                    </label>
+                    <label class="tool-opt" data-tool-wrap="edit">
+                      <input type="checkbox" name="roleTool" value="edit">
+                      <span>edit</span>
+                    </label>
+                    <label class="tool-opt" data-tool-wrap="write">
+                      <input type="checkbox" name="roleTool" value="write">
+                      <span>write</span>
+                    </label>
+                  </div>
+                  <span id="err-role-tools" class="field-error" role="alert"></span>
+                </div>
+              </div>
+
+              <div class="field span-2">
+                <div class="field-head">
+                  <label class="field-label" for="role-prompt">追加系统提示</label>
+                </div>
+                <textarea id="role-prompt" class="textarea" rows="3"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="modal-footer">
+      <div class="footer-left">
+        <a id="preview-link" class="btn btn-accent-soft" href="right-panel.html?show=1&layout=branch&target=main">试览右栏 ↗</a>
+        <button type="button" id="reset-demo-btn" class="btn btn-ghost">重置示例</button>
+        <span id="status-pill" class="status-pill" aria-live="polite"></span>
+      </div>
+      <div class="footer-right">
+        <button type="button" id="cancel-btn" class="btn">取消</button>
+        <button type="button" id="save-btn" class="btn btn-primary">保存</button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="reopen-wrap" class="reopen-wrap" hidden>
+    <button type="button" id="reopen-btn" class="btn btn-primary">打开设置</button>
+    <a id="reopen-preview-link" class="btn" href="right-panel.html?show=1&layout=branch&target=main">试览右栏 ↗</a>
+  </div>
+</div>
+
+<datalist id="provider-options">
+  <option value="anthropic"></option>
+  <option value="openai"></option>
+  <option value="google"></option>
+  <option value="zenmux"></option>
+  <option value="deepseek"></option>
+</datalist>
+<datalist id="model-options"></datalist>
+
+<script>
+(() => {
+  const STORAGE_KEY = "pivot-subagents-settings-prototype-v1";
+  const VALID_TOOLS = ["read", "edit", "write"];
+  const VALID_THINKING = ["auto", "off", "minimal", "low", "medium", "high", "xhigh"];
+
+  const INSTALLED_EXTENSIONS = [
+    { id: "pi-automode", version: "0.4.2" },
+    { id: "pi-git-tools", version: "1.2.0" },
+    { id: "pi-web-search", version: "0.9.1" },
+    { id: "pi-code-index", version: "0.6.0" },
+    { id: "pi-memory", version: "0.3.4" }
+  ];
+
+  const PROVIDER_MODELS = {
+    anthropic: ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"],
+    openai: ["gpt-5.4", "gpt-5.4-mini", "o3"],
+    google: ["gemini-2.5-pro", "gemini-2.5-flash"],
+    zenmux: ["claude-sonnet-4-6", "gpt-5.4", "deepseek-r1"],
+    deepseek: ["deepseek-chat", "deepseek-reasoner"]
+  };
+
+  const DEMO_STATE = {
+    enabled: true,
+    maxConcurrent: 1,
+    showInList: true,
+    listLayout: "branch",
+    openTarget: "main",
+    extensionAllowlist: ["pi-automode"],
+    roles: [
+      {
+        id: "role-frontend",
+        name: "frontend",
+        description: "负责前端界面调整、样式对齐与交互实现",
+        appendSystemPrompt: "项目 pivot-ui，主任务「调整会话列表」。复用浅色主题变量，保持紧凑布局与键盘可达。",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "medium",
+        tools: ["read", "edit", "write"]
+      },
+      {
+        id: "role-reviewer",
+        name: "reviewer",
+        description: "只读代码与界面评审，排查边界与回归问题",
+        appendSystemPrompt: "仅执行只读检查，按优先级列出问题位置与修改建议。",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "low",
+        tools: ["read"]
+      }
+    ]
+  };
+
+  const dom = {
+    modal: document.getElementById("settings-modal"),
+    closeModalBtn: document.getElementById("close-modal-btn"),
+    reopenWrap: document.getElementById("reopen-wrap"),
+    reopenBtn: document.getElementById("reopen-btn"),
+    reopenPreviewLink: document.getElementById("reopen-preview-link"),
+    optEnabled: document.getElementById("opt-enabled"),
+    optEnabledState: document.getElementById("opt-enabled-state"),
+    optMaxConcurrent: document.getElementById("opt-max-concurrent"),
+    errMaxConcurrent: document.getElementById("err-max-concurrent"),
+    optShowList: document.getElementById("opt-show-list"),
+    optShowListState: document.getElementById("opt-show-list-state"),
+    segLayout: document.getElementById("seg-layout"),
+    segTarget: document.getElementById("seg-target"),
+    layoutRadios: Array.from(document.querySelectorAll('input[name="listLayout"]')),
+    targetRadios: Array.from(document.querySelectorAll('input[name="openTarget"]')),
+    extCountTag: document.getElementById("ext-count-tag"),
+    extSelectedList: document.getElementById("ext-selected-list"),
+    extAvailableList: document.getElementById("ext-available-list"),
+    rolesCountTag: document.getElementById("roles-count-tag"),
+    addRoleBtn: document.getElementById("add-role-btn"),
+    emptyAddRoleBtn: document.getElementById("empty-add-role-btn"),
+    rolesList: document.getElementById("roles-list"),
+    roleEditorEmpty: document.getElementById("role-editor-empty"),
+    roleEditorContent: document.getElementById("role-editor-content"),
+    roleEditorTitle: document.getElementById("role-editor-title"),
+    roleDeleteWrap: document.getElementById("role-delete-wrap"),
+    roleName: document.getElementById("role-name"),
+    roleThinking: document.getElementById("role-thinking"),
+    roleDesc: document.getElementById("role-desc"),
+    roleProvider: document.getElementById("role-provider"),
+    roleModel: document.getElementById("role-model"),
+    rolePrompt: document.getElementById("role-prompt"),
+    roleToolInputs: Array.from(document.querySelectorAll('input[name="roleTool"]')),
+    modelOptions: document.getElementById("model-options"),
+    errRoleName: document.getElementById("err-role-name"),
+    errRoleDesc: document.getElementById("err-role-desc"),
+    errRoleProvider: document.getElementById("err-role-provider"),
+    errRoleModel: document.getElementById("err-role-model"),
+    errRoleTools: document.getElementById("err-role-tools"),
+    previewLink: document.getElementById("preview-link"),
+    resetDemoBtn: document.getElementById("reset-demo-btn"),
+    statusPill: document.getElementById("status-pill"),
+    cancelBtn: document.getElementById("cancel-btn"),
+    saveBtn: document.getElementById("save-btn")
+  };
+
+  let savedState = loadInitialState();
+  let draftState = clone(savedState);
+  let maxConcurrentText = String(draftState.maxConcurrent);
+  let selectedRoleId = draftState.roles[0] ? draftState.roles[0].id : null;
+  let confirmDeleteId = null;
+  let showValidation = false;
+  let flashMessage = null;
+  let roleSeq = 1;
+
+  function clone(v) {
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function normalizeTools(list) {
+    const set = new Set(Array.isArray(list) ? list : []);
+    return VALID_TOOLS.filter((t) => set.has(t));
+  }
+
+  function normalizeExtensions(list) {
+    const set = new Set(Array.isArray(list) ? list : []);
+    return INSTALLED_EXTENSIONS.map((e) => e.id).filter((id) => set.has(id));
+  }
+
+  function normalizeRole(raw, idx) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    return {
+      id: typeof r.id === "string" && r.id ? r.id : `role-${idx + 1}`,
+      name: typeof r.name === "string" ? r.name : "",
+      description: typeof r.description === "string" ? r.description : "",
+      appendSystemPrompt: typeof r.appendSystemPrompt === "string" ? r.appendSystemPrompt : "",
+      provider: typeof r.provider === "string" ? r.provider : "",
+      modelId: typeof r.modelId === "string" ? r.modelId : "",
+      thinkingLevel: VALID_THINKING.includes(r.thinkingLevel) ? r.thinkingLevel : "auto",
+      tools: normalizeTools(Array.isArray(r.tools) ? r.tools : ["read"])
+    };
+  }
+
+  function normalizeState(raw) {
+    const s = raw && typeof raw === "object" ? raw : {};
+    const parsedMax = Number.isInteger(s.maxConcurrent) && s.maxConcurrent >= 1 && s.maxConcurrent <= 16
+      ? s.maxConcurrent
+      : DEMO_STATE.maxConcurrent;
+    return {
+      enabled: typeof s.enabled === "boolean" ? s.enabled : DEMO_STATE.enabled,
+      maxConcurrent: parsedMax,
+      showInList: typeof s.showInList === "boolean" ? s.showInList : DEMO_STATE.showInList,
+      listLayout: s.listLayout === "flat" || s.listLayout === "branch" ? s.listLayout : DEMO_STATE.listLayout,
+      openTarget: s.openTarget === "main" || s.openTarget === "right" ? s.openTarget : DEMO_STATE.openTarget,
+      extensionAllowlist: Array.isArray(s.extensionAllowlist)
+        ? normalizeExtensions(s.extensionAllowlist)
+        : clone(DEMO_STATE.extensionAllowlist),
+      roles: Array.isArray(s.roles)
+        ? s.roles.map(normalizeRole)
+        : clone(DEMO_STATE.roles)
+    };
+  }
+
+  function loadInitialState() {
+    let base = clone(DEMO_STATE);
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        base = normalizeState(JSON.parse(stored));
+      }
+    } catch (_) {}
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("show") === "0" || params.get("show") === "1") {
+      base.showInList = params.get("show") === "1";
+    }
+    if (params.get("layout") === "flat" || params.get("layout") === "branch") {
+      base.listLayout = params.get("layout");
+    }
+    if (params.get("target") === "main" || params.get("target") === "right") {
+      base.openTarget = params.get("target");
+    }
+    return base;
+  }
+
+  function saveToStorage(state) {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearStorage() {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function buildPreviewUrl(state) {
+    const show = state.showInList ? "1" : "0";
+    const layout = state.listLayout === "flat" ? "flat" : "branch";
+    const target = state.openTarget === "right" ? "right" : "main";
+    return `right-panel.html?show=${show}&layout=${layout}&target=${target}`;
+  }
+
+  function parseMaxConcurrent(text) {
+    const trimmed = String(text).trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isInteger(n) && n >= 1 && n <= 16 ? n : null;
+  }
+
+  function getSelectedRole() {
+    return draftState.roles.find((r) => r.id === selectedRoleId) || null;
+  }
+
+  function isDirty() {
+    if (maxConcurrentText.trim() !== String(savedState.maxConcurrent)) return true;
+    return JSON.stringify(draftState) !== JSON.stringify(savedState);
+  }
+
+  function validateAll() {
+    const errors = {
+      maxConcurrent: "",
+      roles: {},
+      count: 0,
+      firstInvalidRoleId: null
+    };
+
+    if (parseMaxConcurrent(maxConcurrentText) === null) {
+      errors.maxConcurrent = "须为 1–16 整数";
+      errors.count += 1;
+    }
+
+    const nameCounts = new Map();
+    for (const role of draftState.roles) {
+      const key = role.name.trim().toLowerCase();
+      if (key) nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+    }
+
+    for (const role of draftState.roles) {
+      const re = {};
+      const trimmedName = role.name.trim();
+      if (!trimmedName) {
+        re.name = "请填写角色名";
+      } else if (!/^[a-zA-Z0-9_-]+$/.test(trimmedName)) {
+        re.name = "仅限字母、数字、-、_";
+      } else if ((nameCounts.get(trimmedName.toLowerCase()) || 0) > 1) {
+        re.name = "角色名重复";
+      }
+
+      if (!role.description.trim()) {
+        re.description = "请填写描述";
+      }
+
+      const hasProvider = Boolean(role.provider.trim());
+      const hasModel = Boolean(role.modelId.trim());
+      if (!hasModel) re.modelId = "请填写 Model ID";
+      if (!hasProvider) re.provider = "请填写 Provider";
+
+      const fieldErrCount = Object.keys(re).length;
+      if (fieldErrCount > 0) {
+        errors.roles[role.id] = re;
+        errors.count += fieldErrCount;
+        if (!errors.firstInvalidRoleId) errors.firstInvalidRoleId = role.id;
+      }
+    }
+
+    return errors;
+  }
+
+  function setFlash(text, tone) {
+    flashMessage = text ? { text, tone } : null;
+    renderFooter();
+  }
+
+  function renderTopSettings(validation) {
+    dom.optEnabled.checked = draftState.enabled;
+    dom.optEnabledState.textContent = draftState.enabled ? "已启用" : "已关闭";
+    dom.optEnabledState.classList.toggle("on", draftState.enabled);
+
+    if (document.activeElement !== dom.optMaxConcurrent) {
+      dom.optMaxConcurrent.value = maxConcurrentText;
+    }
+
+    const showMaxErr = Boolean(validation.maxConcurrent) && (showValidation || maxConcurrentText.trim() !== "");
+    dom.errMaxConcurrent.textContent = showMaxErr ? validation.maxConcurrent : "";
+    dom.optMaxConcurrent.setAttribute("aria-invalid", showMaxErr ? "true" : "false");
+
+    dom.optShowList.checked = draftState.showInList;
+    dom.optShowListState.textContent = draftState.showInList ? "显示" : "隐藏";
+    dom.optShowListState.classList.toggle("on", draftState.showInList);
+
+    const disableSub = !draftState.showInList;
+    dom.segLayout.classList.toggle("is-disabled", disableSub);
+    dom.segTarget.classList.toggle("is-disabled", disableSub);
+    for (const r of dom.layoutRadios) {
+      r.checked = r.value === draftState.listLayout;
+      r.disabled = disableSub;
+    }
+    for (const r of dom.targetRadios) {
+      r.checked = r.value === draftState.openTarget;
+      r.disabled = disableSub;
+    }
+  }
+
+  function renderExtensions(focusExtId) {
+    const selectedSet = new Set(draftState.extensionAllowlist);
+    dom.extCountTag.textContent = `${selectedSet.size} / ${INSTALLED_EXTENSIONS.length}`;
+
+    dom.extSelectedList.replaceChildren();
+    dom.extAvailableList.replaceChildren();
+
+    let focusTarget = null;
+
+    for (const ext of INSTALLED_EXTENSIONS) {
+      const isSelected = selectedSet.has(ext.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = isSelected ? "ext-chip selected" : "ext-chip";
+      btn.dataset.extId = ext.id;
+      btn.setAttribute(
+        "aria-label",
+        isSelected ? `从子会话白名单移除 ${ext.id}` : `将 ${ext.id} 加入子会话白名单`
+      );
+
+      if (isSelected) {
+        btn.innerHTML = `<span>${ext.id}</span><span class="ext-ver">v${ext.version}</span><span class="ext-act" aria-hidden="true">×</span>`;
+        dom.extSelectedList.appendChild(btn);
+      } else {
+        btn.innerHTML = `<span class="ext-act" aria-hidden="true">+</span><span>${ext.id}</span><span class="ext-ver">v${ext.version}</span>`;
+        dom.extAvailableList.appendChild(btn);
+      }
+
+      if (focusExtId === ext.id) {
+        focusTarget = btn;
+      }
+    }
+
+    if (dom.extSelectedList.childElementCount === 0) {
+      const empty = document.createElement("span");
+      empty.className = "chip-empty";
+      empty.textContent = "无";
+      dom.extSelectedList.appendChild(empty);
+    }
+
+    if (dom.extAvailableList.childElementCount === 0) {
+      const empty = document.createElement("span");
+      empty.className = "chip-empty";
+      empty.textContent = "已全部加入";
+      dom.extAvailableList.appendChild(empty);
+    }
+
+    if (focusTarget) {
+      focusTarget.focus();
+    }
+  }
+
+  function formatRoleMeta(role) {
+    const modelPart = role.provider && role.modelId
+      ? `${role.provider}/${role.modelId}`
+      : "未选择模型";
+    const toolPart = role.tools.length ? role.tools.join(",") : "无工具";
+    return `${modelPart} · ${toolPart}`;
+  }
+
+  function renderRolesList(validation) {
+    dom.rolesCountTag.textContent = String(draftState.roles.length);
+    dom.rolesList.replaceChildren();
+
+    if (draftState.roles.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "roles-empty";
+      empty.textContent = "暂无角色";
+      dom.rolesList.appendChild(empty);
+      return;
+    }
+
+    for (const role of draftState.roles) {
+      const isSelected = role.id === selectedRoleId;
+      const hasErr = showValidation && Boolean(validation.roles[role.id]);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "role-item";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+      btn.tabIndex = isSelected ? 0 : -1;
+      btn.dataset.roleId = role.id;
+
+      const top = document.createElement("div");
+      top.className = "role-item-top";
+
+      const nameEl = document.createElement("span");
+      const trimmed = role.name.trim();
+      nameEl.className = trimmed ? "role-item-name" : "role-item-name untitled";
+      nameEl.textContent = trimmed || "未命名角色";
+      top.appendChild(nameEl);
+
+      if (hasErr) {
+        const dot = document.createElement("span");
+        dot.className = "role-err-dot";
+        dot.title = "存在校验错误";
+        top.appendChild(dot);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "role-item-meta";
+      meta.textContent = formatRoleMeta(role);
+
+      btn.appendChild(top);
+      btn.appendChild(meta);
+      dom.rolesList.appendChild(btn);
+    }
+  }
+
+  function updateModelDatalist(provider) {
+    const key = (provider || "").trim().toLowerCase();
+    const list = PROVIDER_MODELS[key] || Array.from(new Set(Object.values(PROVIDER_MODELS).flat()));
+    dom.modelOptions.replaceChildren();
+    for (const m of list) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      dom.modelOptions.appendChild(opt);
+    }
+  }
+
+  function renderDeleteControls(role) {
+    dom.roleDeleteWrap.replaceChildren();
+    if (!role) return;
+
+    if (confirmDeleteId === role.id) {
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.id = "confirm-delete-role-btn";
+      confirmBtn.className = "btn btn-sm btn-danger";
+      confirmBtn.textContent = "确认删除";
+
+      const cancelDelBtn = document.createElement("button");
+      cancelDelBtn.type = "button";
+      cancelDelBtn.id = "cancel-delete-role-btn";
+      cancelDelBtn.className = "btn btn-sm";
+      cancelDelBtn.textContent = "取消";
+
+      dom.roleDeleteWrap.append(confirmBtn, cancelDelBtn);
+    } else {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.id = "delete-role-btn";
+      delBtn.className = "btn btn-sm btn-danger-ghost";
+      delBtn.textContent = "删除";
+      dom.roleDeleteWrap.appendChild(delBtn);
+    }
+  }
+
+  function renderRoleValidation(role, validation) {
+    const errs = role && showValidation ? (validation.roles[role.id] || {}) : {};
+    dom.errRoleName.textContent = errs.name || "";
+    dom.roleName.setAttribute("aria-invalid", errs.name ? "true" : "false");
+
+    dom.errRoleDesc.textContent = errs.description || "";
+    dom.roleDesc.setAttribute("aria-invalid", errs.description ? "true" : "false");
+
+    dom.errRoleProvider.textContent = errs.provider || "";
+    dom.roleProvider.setAttribute("aria-invalid", errs.provider ? "true" : "false");
+
+    dom.errRoleModel.textContent = errs.modelId || "";
+    dom.roleModel.setAttribute("aria-invalid", errs.modelId ? "true" : "false");
+
+    dom.errRoleTools.textContent = errs.tools || "";
+  }
+
+  function syncRoleEditorValues(validation) {
+    const role = getSelectedRole();
+    const hasRole = Boolean(role);
+    dom.roleEditorEmpty.hidden = hasRole;
+    dom.roleEditorContent.hidden = !hasRole;
+    if (!role) return;
+
+    dom.roleEditorTitle.textContent = role.name.trim() || "未命名角色";
+    dom.roleName.value = role.name;
+    dom.roleThinking.value = role.thinkingLevel;
+    dom.roleDesc.value = role.description;
+    dom.roleProvider.value = role.provider;
+    dom.roleModel.value = role.modelId;
+    dom.rolePrompt.value = role.appendSystemPrompt;
+    updateModelDatalist(role.provider);
+
+    for (const input of dom.roleToolInputs) {
+      const checked = role.tools.includes(input.value);
+      input.checked = checked;
+      input.closest(".tool-opt").classList.toggle("checked", checked);
+    }
+
+    renderDeleteControls(role);
+    renderRoleValidation(role, validation);
+  }
+
+  function renderFooter() {
+    const previewUrl = buildPreviewUrl(draftState);
+    dom.previewLink.href = previewUrl;
+    dom.previewLink.title = previewUrl;
+    dom.reopenPreviewLink.href = previewUrl;
+    dom.reopenPreviewLink.title = previewUrl;
+
+    const dirty = isDirty();
+    dom.cancelBtn.disabled = !dirty;
+
+    if (flashMessage) {
+      dom.statusPill.textContent = flashMessage.text;
+      dom.statusPill.className = `status-pill ${flashMessage.tone}`;
+    } else if (dirty) {
+      dom.statusPill.textContent = "未保存更改";
+      dom.statusPill.className = "status-pill dirty";
+    } else {
+      dom.statusPill.textContent = "";
+      dom.statusPill.className = "status-pill";
+    }
+  }
+
+  function renderAll(syncEditor = true) {
+    const validation = validateAll();
+    renderTopSettings(validation);
+    renderExtensions();
+    renderRolesList(validation);
+    if (syncEditor) {
+      syncRoleEditorValues(validation);
+    } else {
+      const role = getSelectedRole();
+      if (role) {
+        dom.roleEditorTitle.textContent = role.name.trim() || "未命名角色";
+        renderRoleValidation(role, validation);
+      }
+    }
+    renderFooter();
+  }
+
+  function addRole() {
+    const id = `role-custom-${Date.now()}-${roleSeq++}`;
+    const newRole = {
+      id,
+      name: "",
+      description: "",
+      appendSystemPrompt: "",
+      provider: "",
+      modelId: "",
+      thinkingLevel: "auto",
+      tools: ["read"]
+    };
+    draftState.roles.push(newRole);
+    selectedRoleId = id;
+    confirmDeleteId = null;
+    flashMessage = null;
+    renderAll(true);
+    dom.roleName.focus();
+  }
+
+  function deleteRole(id) {
+    const idx = draftState.roles.findIndex((r) => r.id === id);
+    if (idx === -1) return;
+    draftState.roles.splice(idx, 1);
+    confirmDeleteId = null;
+    if (draftState.roles.length === 0) {
+      selectedRoleId = null;
+    } else {
+      const nextIdx = Math.min(idx, draftState.roles.length - 1);
+      selectedRoleId = draftState.roles[nextIdx].id;
+    }
+    flashMessage = null;
+    renderAll(true);
+    if (selectedRoleId) {
+      const activeOption = dom.rolesList.querySelector(`[data-role-id="${selectedRoleId}"]`);
+      if (activeOption) activeOption.focus();
+    } else {
+      dom.emptyAddRoleBtn.focus();
+    }
+  }
+
+  function handleSave() {
+    showValidation = true;
+    const validation = validateAll();
+
+    if (validation.count > 0) {
+      if (validation.firstInvalidRoleId && !validation.roles[selectedRoleId]) {
+        selectedRoleId = validation.firstInvalidRoleId;
+        confirmDeleteId = null;
+        renderAll(true);
+      } else {
+        renderAll(false);
+      }
+      setFlash(`存在 ${validation.count} 项校验错误`, "error");
+
+      if (validation.maxConcurrent) {
+        dom.optMaxConcurrent.focus();
+      } else {
+        const re = validation.roles[selectedRoleId] || {};
+        if (re.name) dom.roleName.focus();
+        else if (re.description) dom.roleDesc.focus();
+        else if (re.provider) dom.roleProvider.focus();
+        else if (re.modelId) dom.roleModel.focus();
+        else if (re.tools) dom.roleToolInputs[0].focus();
+      }
+      return;
+    }
+
+    draftState.maxConcurrent = parseMaxConcurrent(maxConcurrentText);
+    maxConcurrentText = String(draftState.maxConcurrent);
+    for (const role of draftState.roles) {
+      role.name = role.name.trim();
+      role.description = role.description.trim();
+      role.provider = role.provider.trim();
+      role.modelId = role.modelId.trim();
+      role.tools = normalizeTools(role.tools);
+    }
+
+    savedState = clone(draftState);
+    showValidation = false;
+    confirmDeleteId = null;
+    const persisted = saveToStorage(savedState);
+    renderAll(true);
+    setFlash(persisted ? "已保存" : "已保存（仅当前会话）", "saved");
+  }
+
+  function handleCancel() {
+    if (!isDirty()) return;
+    draftState = clone(savedState);
+    maxConcurrentText = String(draftState.maxConcurrent);
+    if (!draftState.roles.some((r) => r.id === selectedRoleId)) {
+      selectedRoleId = draftState.roles[0] ? draftState.roles[0].id : null;
+    }
+    confirmDeleteId = null;
+    showValidation = false;
+    renderAll(true);
+    setFlash("已撤销更改", "neutral");
+  }
+
+  function handleResetDemo() {
+    clearStorage();
+    savedState = clone(DEMO_STATE);
+    draftState = clone(DEMO_STATE);
+    maxConcurrentText = String(draftState.maxConcurrent);
+    selectedRoleId = draftState.roles[0] ? draftState.roles[0].id : null;
+    confirmDeleteId = null;
+    showValidation = false;
+    renderAll(true);
+    setFlash("已重置示例", "neutral");
+  }
+
+  dom.optEnabled.addEventListener("change", () => {
+    draftState.enabled = dom.optEnabled.checked;
+    flashMessage = null;
+    renderAll(false);
+  });
+
+  dom.optMaxConcurrent.addEventListener("input", () => {
+    maxConcurrentText = dom.optMaxConcurrent.value;
+    const parsed = parseMaxConcurrent(maxConcurrentText);
+    if (parsed !== null) draftState.maxConcurrent = parsed;
+    flashMessage = null;
+    const validation = validateAll();
+    renderTopSettings(validation);
+    renderFooter();
+  });
+
+  dom.optShowList.addEventListener("change", () => {
+    draftState.showInList = dom.optShowList.checked;
+    flashMessage = null;
+    renderAll(false);
+  });
+
+  for (const r of dom.layoutRadios) {
+    r.addEventListener("change", () => {
+      if (!r.checked) return;
+      draftState.listLayout = r.value;
+      flashMessage = null;
+      renderAll(false);
+    });
+  }
+
+  for (const r of dom.targetRadios) {
+    r.addEventListener("change", () => {
+      if (!r.checked) return;
+      draftState.openTarget = r.value;
+      flashMessage = null;
+      renderAll(false);
+    });
+  }
+
+  function handleExtensionClick(event) {
+    const btn = event.target.closest(".ext-chip");
+    if (!btn) return;
+    const extId = btn.dataset.extId;
+    const set = new Set(draftState.extensionAllowlist);
+    if (set.has(extId)) set.delete(extId);
+    else set.add(extId);
+    draftState.extensionAllowlist = normalizeExtensions(Array.from(set));
+    flashMessage = null;
+    renderExtensions(extId);
+    renderFooter();
+  }
+
+  dom.extSelectedList.addEventListener("click", handleExtensionClick);
+  dom.extAvailableList.addEventListener("click", handleExtensionClick);
+
+  dom.addRoleBtn.addEventListener("click", addRole);
+  dom.emptyAddRoleBtn.addEventListener("click", addRole);
+
+  dom.rolesList.addEventListener("click", (event) => {
+    const item = event.target.closest(".role-item");
+    if (!item) return;
+    const id = item.dataset.roleId;
+    if (id === selectedRoleId) return;
+    selectedRoleId = id;
+    confirmDeleteId = null;
+    renderAll(true);
+  });
+
+  dom.rolesList.addEventListener("keydown", (event) => {
+    if (draftState.roles.length === 0) return;
+    const idx = draftState.roles.findIndex((r) => r.id === selectedRoleId);
+    let nextIdx = idx;
+    if (event.key === "ArrowDown") nextIdx = Math.min(draftState.roles.length - 1, idx + 1);
+    else if (event.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = draftState.roles.length - 1;
+    else return;
+
+    event.preventDefault();
+    if (nextIdx !== idx && nextIdx >= 0) {
+      selectedRoleId = draftState.roles[nextIdx].id;
+      confirmDeleteId = null;
+      renderAll(true);
+      const nextBtn = dom.rolesList.querySelector(`[data-role-id="${selectedRoleId}"]`);
+      if (nextBtn) nextBtn.focus();
+    }
+  });
+
+  dom.roleDeleteWrap.addEventListener("click", (event) => {
+    const role = getSelectedRole();
+    if (!role) return;
+    if (event.target.id === "delete-role-btn") {
+      confirmDeleteId = role.id;
+      renderDeleteControls(role);
+      const confirmBtn = document.getElementById("confirm-delete-role-btn");
+      if (confirmBtn) confirmBtn.focus();
+    } else if (event.target.id === "cancel-delete-role-btn") {
+      confirmDeleteId = null;
+      renderDeleteControls(role);
+      const delBtn = document.getElementById("delete-role-btn");
+      if (delBtn) delBtn.focus();
+    } else if (event.target.id === "confirm-delete-role-btn") {
+      deleteRole(role.id);
+    }
+  });
+
+  function onRoleFieldChange(updater) {
+    const role = getSelectedRole();
+    if (!role) return;
+    updater(role);
+    flashMessage = null;
+    const validation = validateAll();
+    dom.roleEditorTitle.textContent = role.name.trim() || "未命名角色";
+    renderRolesList(validation);
+    renderRoleValidation(role, validation);
+    renderFooter();
+  }
+
+  dom.roleName.addEventListener("input", () => {
+    onRoleFieldChange((r) => { r.name = dom.roleName.value; });
+  });
+
+  dom.roleThinking.addEventListener("change", () => {
+    onRoleFieldChange((r) => { r.thinkingLevel = dom.roleThinking.value; });
+  });
+
+  dom.roleDesc.addEventListener("input", () => {
+    onRoleFieldChange((r) => { r.description = dom.roleDesc.value; });
+  });
+
+  dom.roleProvider.addEventListener("input", () => {
+    updateModelDatalist(dom.roleProvider.value);
+    onRoleFieldChange((r) => { r.provider = dom.roleProvider.value; });
+  });
+
+  dom.roleModel.addEventListener("input", () => {
+    onRoleFieldChange((r) => { r.modelId = dom.roleModel.value; });
+  });
+
+  dom.rolePrompt.addEventListener("input", () => {
+    onRoleFieldChange((r) => { r.appendSystemPrompt = dom.rolePrompt.value; });
+  });
+
+  for (const input of dom.roleToolInputs) {
+    input.addEventListener("change", () => {
+      onRoleFieldChange((r) => {
+        const checkedTools = dom.roleToolInputs.filter((el) => el.checked).map((el) => el.value);
+        r.tools = normalizeTools(checkedTools);
+        for (const el of dom.roleToolInputs) {
+          el.closest(".tool-opt").classList.toggle("checked", el.checked);
+        }
+      });
+    });
+  }
+
+  dom.saveBtn.addEventListener("click", handleSave);
+  dom.cancelBtn.addEventListener("click", handleCancel);
+  dom.resetDemoBtn.addEventListener("click", handleResetDemo);
+
+  dom.closeModalBtn.addEventListener("click", () => {
+    confirmDeleteId = null;
+    dom.modal.hidden = true;
+    dom.reopenWrap.hidden = false;
+    dom.reopenBtn.focus();
+  });
+
+  dom.reopenBtn.addEventListener("click", () => {
+    dom.reopenWrap.hidden = true;
+    dom.modal.hidden = false;
+    renderAll(true);
+    dom.closeModalBtn.focus();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (dom.modal.hidden) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      handleSave();
+    } else if (event.key === "Escape" && confirmDeleteId) {
+      event.preventDefault();
+      const role = getSelectedRole();
+      confirmDeleteId = null;
+      renderDeleteControls(role);
+      const delBtn = document.getElementById("delete-role-btn");
+      if (delBtn) delBtn.focus();
+    }
+  });
+
+  renderAll(true);
+})();
+</script>
+</body>
+</html>

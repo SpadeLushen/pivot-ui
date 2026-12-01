@@ -32,6 +32,7 @@ Pivot UI is an independently maintained fork of [agegr/pi-web](https://github.co
 
 - **Worktrees**: create, switch, and remove Git worktrees from the workspace switcher. Sessions from linked worktrees stay grouped with their parent project.
 - **Project terminals**: open persistent terminal tabs for the selected project, with command history and favorites. They remain available while you move through the workspace.
+- **Native subagents**: enable Subagents in Settings, define a role and select trusted child extensions. Open its live child chat in the right panel to follow tools, send messages and answer approval requests. [Configuration guide (中文)](docs/native-subagents.zh-CN.md).
 - **Models and authentication**: choose configured models, manage API keys and OAuth/device-code login, and test model connections from the UI.
 - **Skills, plugins, and MCP**: search and install skills, manage package plugins, edit global/trusted-workspace native MCP servers, and switch workspace Packs containing Skills and native MCP references.
 - **Comfortable viewing**: switch among light, dark, and eye-comfort themes.

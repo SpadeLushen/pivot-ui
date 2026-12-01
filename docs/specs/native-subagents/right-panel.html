@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pivot · 子会话</title>
+<style>
+:root{
+  --bg:#f8f9fb;--panel:#fff;--hover:#f1f3f6;--sel:#e8f1ff;--bd:#e5e7eb;--bd2:#d1d5db;
+  --tx:#1c1c1e;--mut:#6b7280;--dim:#9ca3af;--acc:#007aff;--acc2:#0066d6;
+  --ubg:#eaf3ff;--tbg:#f3f4f6;--ok:#15803d;--okbg:#ecfdf3;
+  --wn:#b45309;--wnbg:#fffbeb;--er:#dc2626;--erbg:#fef2f2;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--tx);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+button,textarea,a{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr) 376px;height:100vh;overflow:hidden;position:relative}
+.app.rp-closed{grid-template-columns:236px minmax(0,1fr) 0}
+.sb,.main,.rp{display:flex;flex-direction:column;min-height:0;min-width:0}
+.sb{background:var(--panel);border-right:1px solid var(--bd);z-index:20}
+.main{background:var(--bg)}
+.rp{background:var(--panel);border-left:1px solid var(--bd);overflow:hidden;z-index:20}
+.app.rp-closed .rp{border-left:0}
+.bar{height:40px;padding:0 12px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--bd);background:var(--panel);flex-shrink:0}
+.bar-title{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.ibtn{height:26px;padding:0 8px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mut);border:1px solid transparent;white-space:nowrap}
+.ibtn:hover{background:var(--hover);color:var(--tx)}
+.ibtn.on{background:var(--sel);color:var(--acc);border-color:#c9dfff}
+.ibtn.bd{border-color:var(--bd)}
+.mob-only{display:none}
+.sb-ws{padding:10px 12px 6px;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.02em}
+.sb-list{flex:1;overflow-y:auto;padding:4px 8px;display:flex;flex-direction:column;gap:2px}
+.srow{width:100%;display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:6px;text-align:left;position:relative;color:var(--tx);min-height:32px}
+.srow:hover{background:var(--hover)}
+.srow.act{background:var(--sel);color:var(--acc);font-weight:500}
+.srow.rp-hit::after{content:"";position:absolute;right:0;top:7px;bottom:7px;width:2px;border-radius:2px;background:var(--acc)}
+.srow.branch{padding-left:24px}
+.srow.branch::before{content:"";position:absolute;left:13px;top:-4px;bottom:50%;width:8px;border-left:1px solid var(--bd2);border-bottom:1px solid var(--bd2);border-bottom-left-radius:3px}
+.sname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.tag{font-size:10.5px;padding:1px 5px;border-radius:4px;background:var(--tbg);color:var(--mut);border:1px solid var(--bd);flex-shrink:0}
+.srow.act .tag{background:#dcebff;border-color:#bdd8ff;color:var(--acc)}
+.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--dim)}
+.dot.running{background:var(--acc);animation:pls 1.2s ease-in-out infinite}
+.dot.awaiting_approval{background:#f59e0b}
+.dot.completed{background:var(--ok)}
+.dot.stopped{background:#9ca3af}
+@keyframes pls{0%,100%{opacity:1}50%{opacity:.35}}
+.pill{font-size:11px;line-height:1.2;padding:2px 6px;border-radius:999px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.pill.running{background:var(--sel);color:var(--acc)}
+.pill.awaiting_approval{background:var(--wnbg);color:var(--wn);border:1px solid #fde68a}
+.pill.completed{background:var(--okbg);color:var(--ok)}
+.pill.stopped{background:var(--tbg);color:var(--mut);border:1px solid var(--bd)}
+.pill.grant{background:#eef6ff;color:#1d4ed8;border:1px solid #bfdbfe}
+.sb-ft{padding:8px;border-top:1px solid var(--bd);display:flex;align-items:center;gap:6px;position:relative;flex-shrink:0}
+.sb-link{height:26px;padding:0 8px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mut);text-decoration:none}
+.sb-link:hover{background:var(--hover);color:var(--tx)}
+.ppop{position:absolute;left:8px;right:8px;bottom:42px;background:var(--panel);border:1px solid var(--bd2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.09);padding:8px;display:flex;flex-direction:column;gap:7px;z-index:30}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.prow>span{color:var(--mut)}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:1px}
+.seg button{padding:2px 7px;border-radius:4px;font-size:11.5px;color:var(--mut)}
+.seg button[aria-pressed="true"]{background:var(--panel);color:var(--acc);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.rp .msgs{padding:10px 12px;gap:8px}
+.msg{display:flex;flex-direction:column;gap:5px;max-width:780px;width:100%}
+.msg.user{align-self:flex-end;align-items:flex-end}
+.msg.asst{align-self:flex-start}
+.bub{padding:8px 11px;border-radius:8px;white-space:pre-wrap;word-break:break-word}
+.msg.user .bub{background:var(--ubg);border:1px solid #d4e6ff;max-width:88%}
+.msg.asst .bub{background:var(--panel);border:1px solid var(--bd)}
+.cur{display:inline-block;width:6px;height:13px;background:var(--acc);vertical-align:-2px;margin-left:2px;animation:pls .8s steps(2) infinite}
+.intr{font-size:11px;color:var(--mut);margin-left:6px;padding:1px 5px;border-radius:4px;background:var(--tbg)}
+.run-sep{display:flex;align-items:center;gap:8px;font:11px var(--mono);color:var(--mut);margin:2px 0}
+.run-sep::before,.run-sep::after{content:"";flex:1;height:1px;background:var(--bd)}
+.tcard{background:var(--tbg);border:1px solid var(--bd);border-radius:7px;overflow:hidden;font-size:12px}
+.thead{padding:6px 9px;display:flex;align-items:center;gap:6px;background:var(--panel);border-bottom:1px solid var(--bd);flex-wrap:wrap}
+.tname{font:600 11.5px var(--mono);color:var(--tx)}
+.ttgt{font:11.5px var(--mono);color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:80px}
+.tst{font-size:11px;padding:1px 6px;border-radius:4px;font-weight:500;flex-shrink:0}
+.tst.running{background:var(--sel);color:var(--acc)}
+.tst.done,.tst.approved{background:var(--okbg);color:var(--ok)}
+.tst.denied{background:var(--erbg);color:var(--er)}
+.tst.pending{background:var(--wnbg);color:var(--wn)}
+.tst.cancelled,.tst.stopped{background:#e5e7eb;color:#4b5563}
+.tbody{padding:7px 9px;font:11.5px/1.45 var(--mono);color:#374151;white-space:pre-wrap;word-break:break-word}
+.wcard{background:var(--panel);border:1px solid var(--bd2);border-radius:7px;overflow:hidden;font-size:12px}
+.wres{padding:7px 9px;border-top:1px solid var(--bd);background:#fafbfc;display:flex;flex-direction:column;gap:4px}
+.wkv{display:flex;flex-wrap:wrap;gap:8px;font:11.5px var(--mono);color:var(--mut)}
+.wkv b{color:var(--tx);font-weight:600}
+.notice{align-self:center;font:11.5px var(--mono);padding:3px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--panel);color:var(--mut)}
+.notice.completed{border-color:#bbf7d0;background:var(--okbg);color:var(--ok)}
+.notice.stopped{border-color:#d1d5db;background:var(--tbg);color:#4b5563}
+.appr{margin:0 12px 8px;border:1px solid #f59e0b;border-left:3px solid #f59e0b;background:#fffcf5;border-radius:7px;padding:9px 10px;display:flex;flex-direction:column;gap:7px;flex-shrink:0}
+.main .appr{margin:0 16px 8px}
+.appr-top{display:flex;align-items:center;gap:6px;font-size:12px}
+.appr-ref{font:11px var(--mono);color:var(--wn);background:var(--wnbg);padding:1px 5px;border-radius:4px;border:1px solid #fde68a}
+.appr-cmd{font:11.5px var(--mono);background:var(--panel);border:1px solid var(--bd);border-radius:5px;padding:4px 7px;color:var(--tx);word-break:break-all}
+.appr-acts{display:flex;flex-wrap:wrap;gap:6px}
+.btn{height:27px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:500;border:1px solid var(--bd2);background:var(--panel);color:var(--tx);display:inline-flex;align-items:center;gap:4px}
+.btn:hover:not(:disabled){background:var(--hover)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.pri:hover:not(:disabled){background:var(--acc2)}
+.btn.dan{border-color:#fca5a5;color:var(--er);background:#fff}
+.btn.dan:hover:not(:disabled){background:var(--erbg)}
+.appr-pass{margin:0 12px 8px;padding:6px 10px;border-radius:7px;border:1px solid #fde68a;background:var(--wnbg);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--wn);flex-shrink:0}
+.main .appr-pass{margin:0 16px 8px}
+.qbar{margin:0 12px 6px;padding:6px 8px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+.main .qbar{margin:0 16px 6px}
+.qhead{font-size:11px;font-weight:600;color:var(--mut);display:flex;align-items:center;justify-content:space-between}
+.qitem{display:flex;align-items:center;gap:6px;font-size:12px;background:var(--panel);border:1px solid var(--bd);border-radius:5px;padding:3px 6px}
+.qidx{font:11px var(--mono);color:var(--acc);flex-shrink:0}
+.qtxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qdel{width:18px;height:18px;border-radius:4px;color:var(--mut);display:inline-flex;align-items:center;justify-content:center}
+.qdel:hover{background:var(--hover);color:var(--er)}
+.comp{padding:8px 12px 10px;border-top:1px solid var(--bd);background:var(--panel);display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.main .comp{padding:10px 16px 12px}
+.comp-row{display:flex;align-items:flex-end;gap:6px}
+.comp textarea{flex:1;min-height:36px;max-height:110px;resize:none;border:1px solid var(--bd2);border-radius:7px;padding:7px 9px;background:var(--bg);line-height:1.4}
+.comp textarea:focus{background:var(--panel);border-color:var(--acc)}
+.rp-tab{height:40px;padding:0 10px;display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--bd);flex-shrink:0}
+.tab-btn{height:28px;padding:0 9px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;background:var(--sel);color:var(--acc)}
+.rp-list{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+.ccard{width:100%;text-align:left;padding:9px 10px;border-radius:7px;border:1px solid var(--bd);background:var(--panel);display:flex;flex-direction:column;gap:5px}
+.ccard:hover{border-color:#bfd9ff;background:#fafcff}
+.ccard-top{display:flex;align-items:center;gap:6px}
+.ccard-name{font-weight:600;font-size:13px}
+.ccard-meta{font:11px var(--mono);color:var(--mut)}
+.ccard-task{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-sub{padding:7px 10px;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:6px;background:#fafbfc;flex-shrink:0;flex-wrap:wrap}
+.rp-detail{flex:1;display:flex;flex-direction:column;min-height:0}
+.bdrop{display:none;position:fixed;inset:0;background:rgba(15,23,42,.28);z-index:15}
+@media(max-width:960px){
+  .app,.app.rp-closed{grid-template-columns:minmax(0,1fr) 340px}
+  .app.rp-closed{grid-template-columns:minmax(0,1fr) 0}
+  .sb{position:fixed;top:0;bottom:0;left:0;width:256px;transform:translateX(-100%);transition:transform .16s ease;box-shadow:0 8px 28px rgba(0,0,0,.14)}
+  .app.sb-open .sb{transform:translateX(0)}
+  .app.sb-open .bdrop{display:block}
+  .mob-sb{display:inline-flex}
+}
+@media(max-width:720px){
+  .app,.app.rp-closed{grid-template-columns:minmax(0,1fr)}
+  .rp{position:fixed;top:0;bottom:0;right:0;width:min(390px,94vw);transform:translateX(100%);transition:transform .16s ease;box-shadow:-8px 0 28px rgba(0,0,0,.14);border-left:1px solid var(--bd)!important}
+  .app:not(.rp-closed) .rp{transform:translateX(0)}
+  .app:not(.rp-closed) .bdrop{display:block}
+}
+</style>
+</head>
+<body>
+<div id="app" class="app">
+  <div id="bdrop" class="bdrop" aria-hidden="true"></div>
+  <aside class="sb" aria-label="会话侧栏">
+    <div class="bar">
+      <span class="bar-title">Pivot</span>
+      <span class="sp"></span>
+      <button id="sb-close" class="ibtn mob-only mob-sb" type="button" aria-label="关闭侧栏">✕</button>
+    </div>
+    <div class="sb-ws"><span>pivot-ui</span><span id="sb-count"></span></div>
+    <nav id="sb-list" class="sb-list" aria-label="会话列表"></nav>
+    <div class="sb-ft">
+      <a id="settings-link" class="sb-link" href="settings.html">⚙ 设置</a>
+      <span class="sp"></span>
+      <button id="param-btn" class="ibtn bd" type="button" aria-expanded="false" aria-controls="param-pop">参数</button>
+      <div id="param-pop" class="ppop" role="dialog" aria-label="侧栏参数" hidden>
+        <div class="prow"><span>子会话</span><div class="seg"><button type="button" data-p="show" data-v="1">显示</button><button type="button" data-p="show" data-v="0">隐藏</button></div></div>
+        <div class="prow"><span>布局</span><div class="seg"><button type="button" data-p="layout" data-v="branch">分支</button><button type="button" data-p="layout" data-v="flat">平级</button></div></div>
+        <div class="prow"><span>打开</span><div class="seg"><button type="button" data-p="target" data-v="main">主区</button><button type="button" data-p="target" data-v="right">右栏</button></div></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" aria-label="主会话区">
+    <header class="bar">
+      <button id="sb-toggle" class="ibtn bd mob-only mob-sb" type="button" aria-label="打开会话侧栏">☰ 会话</button>
+      <button id="main-back" class="ibtn bd" type="button" hidden>← 父会话</button>
+      <span id="main-title" class="bar-title">调整会话列表</span>
+      <span id="main-meta" class="tag">claude-sonnet-4-6</span>
+      <span id="main-status" class="pill" hidden></span>
+      <span id="main-grant" class="pill grant" hidden></span>
+      <span class="sp"></span>
+      <button id="rp-toggle" class="ibtn bd on" type="button" aria-expanded="true">
+        <span id="rp-btn-dot" class="dot"></span><span>子会话</span>
+      </button>
+    </header>
+    <section id="main-msgs" class="msgs" aria-label="消息记录"></section>
+    <div id="main-approval" aria-live="polite"></div>
+    <div id="main-queue"></div>
+    <form id="main-form" class="comp">
+      <div class="comp-row">
+        <textarea id="main-input" rows="1" placeholder="输入消息…"></textarea>
+        <button id="main-stop" class="btn dan" type="button" hidden>停止</button>
+        <button id="main-send" class="btn pri" type="submit">发送</button>
+      </div>
+    </form>
+  </main>
+
+  <aside id="rp" class="rp" aria-label="右栏工具">
+    <div class="rp-tab">
+      <button id="rp-tab-btn" class="tab-btn" type="button" aria-selected="true">
+        <span id="rp-tab-dot" class="dot"></span><span>子会话</span>
+      </button>
+      <span class="sp"></span>
+      <button id="rp-close" class="ibtn" type="button" aria-label="收起右栏">✕</button>
+    </div>
+    <section id="rp-list" class="rp-list" aria-label="子会话列表"></section>
+    <section id="rp-detail" class="rp-detail" aria-label="子会话详情" hidden>
+      <div class="rp-sub">
+        <button id="rp-back" class="ibtn bd" type="button">← 列表</button>
+        <strong id="rp-name" style="font-size:12.5px">frontend</strong>
+        <span id="rp-run" class="tag" style="font-family:var(--mono)">run_fe_01</span>
+        <span id="rp-status" class="pill running">运行中</span>
+        <span id="rp-grant" class="pill grant" hidden></span>
+      </div>
+      <div id="rp-msgs" class="msgs" aria-label="子会话消息"></div>
+      <div id="rp-approval" aria-live="polite"></div>
+      <div id="rp-queue"></div>
+      <form id="rp-form" class="comp">
+        <div class="comp-row">
+          <textarea id="rp-input" rows="1" placeholder="追加消息…"></textarea>
+          <button id="rp-stop" class="btn dan" type="button" hidden>停止</button>
+          <button id="rp-send" class="btn pri" type="submit">发送</button>
+        </div>
+      </form>
+    </section>
+  </aside>
+</div>
+
+<script>
+(()=>{
+const q=new URLSearchParams(location.search);
+const cfg={
+  show:q.get('show')==='0'?'0':'1',
+  layout:q.get('layout')==='flat'?'flat':'branch',
+  target:q.get('target')==='right'?'right':'main'
+};
+let seq=0;
+const uid=()=>'i'+(++seq);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cut=(s,n=36)=>s.length>n?s.slice(0,n)+'…':s;
+const now=()=>new Date().toTimeString().slice(0,8);
+const SL={running:'运行中',awaiting_approval:'待授权',completed:'已完成',stopped:'手动停止'};
+
+const S={
+  mainView:'parent',
+  rightOpen:window.innerWidth>720,
+  rightView:'list',
+  approvalOwner:'right',
+  sbOpen:false,
+  paramOpen:false,
+  runSeq:1,
+  parent:{
+    title:'调整会话列表',
+    model:'claude-sonnet-4-6',
+    msgs:[
+      {id:'p1',role:'user',text:'调整侧栏会话列表，补充子会话层级和状态标记，先让 frontend 改 SessionSidebar 样式。'},
+      {
+        id:'p2',role:'assistant',text:'已启动 frontend 子会话处理组件样式，并等待其终态结果。',
+        sub:{agent:'frontend',runId:'run_fe_01',task:'调整 SessionSidebar.tsx 样式与状态标记'},
+        wait:{runId:'run_fe_01',status:'running',result:null}
+      }
+    ]
+  },
+  other:{
+    title:'修复导出路径',
+    model:'claude-sonnet-4-6',
+    msgs:[
+      {id:'o1',role:'user',text:'检查会话 HTML 导出文件名在 Windows 下的特殊字符转义。'},
+      {id:'o2',role:'assistant',text:'已修正文件名清理逻辑，非法路径字符统一替换为连字符。'}
+    ]
+  },
+  child:{
+    id:'child_frontend',
+    agent:'frontend',
+    task:'调整 SessionSidebar.tsx 样式与状态标记',
+    runId:'run_fe_01',
+    status:'running',
+    grant:null,
+    items:[],
+    queue:[],
+    pending:null,
+    lastReply:''
+  }
+};
+
+let timers=[];
+const clearTimers=()=>{timers.forEach(clearTimeout);timers=[];};
+const sched=(fn,ms,runId)=>{
+  const id=setTimeout(()=>{
+    timers=timers.filter(t=>t!==id);
+    if(S.child.runId!==runId)return;
+    if(S.child.status==='stopped'||S.child.status==='completed')return;
+    fn();
+  },ms);
+  timers.push(id);
+};
+
+const $=id=>document.getElementById(id);
+const E={
+  app:$('app'),bdrop:$('bdrop'),sbList:$('sb-list'),sbCount:$('sb-count'),
+  sbToggle:$('sb-toggle'),sbClose:$('sb-close'),setLink:$('settings-link'),
+  paramBtn:$('param-btn'),paramPop:$('param-pop'),
+  mBack:$('main-back'),mTitle:$('main-title'),mMeta:$('main-meta'),mSt:$('main-status'),mGr:$('main-grant'),
+  mMsgs:$('main-msgs'),mAppr:$('main-approval'),mQueue:$('main-queue'),
+  mForm:$('main-form'),mInput:$('main-input'),mStop:$('main-stop'),mSend:$('main-send'),
+  rpToggle:$('rp-toggle'),rpBtnDot:$('rp-btn-dot'),rpTabDot:$('rp-tab-dot'),rpClose:$('rp-close'),
+  rpList:$('rp-list'),rpDetail:$('rp-detail'),rpBack:$('rp-back'),rpName:$('rp-name'),
+  rpRun:$('rp-run'),rpSt:$('rp-status'),rpGr:$('rp-grant'),
+  rpMsgs:$('rp-msgs'),rpAppr:$('rp-approval'),rpQueue:$('rp-queue'),
+  rpForm:$('rp-form'),rpInput:$('rp-input'),rpStop:$('rp-stop'),rpSend:$('rp-send')
+};
+
+const mainIsChild=()=>S.mainView==='child';
+const rightIsChild=()=>S.rightOpen&&S.rightView==='child';
+const isBusy=()=>S.child.status==='running'||S.child.status==='awaiting_approval';
+
+function syncOwner(pref){
+  const m=mainIsChild(),r=rightIsChild();
+  if(pref==='main'&&m){S.approvalOwner='main';return;}
+  if(pref==='right'&&r){S.approvalOwner='right';return;}
+  if(S.approvalOwner==='main'&&!m&&r)S.approvalOwner='right';
+  else if(S.approvalOwner==='right'&&!r&&m)S.approvalOwner='main';
+  else if(m&&!r)S.approvalOwner='main';
+  else if(r&&!m)S.approvalOwner='right';
+}
+
+function cfgQuery(){return `?show=${cfg.show}&layout=${cfg.layout}&target=${cfg.target}`;}
+function syncUrl(){
+  E.setLink.href='settings.html'+cfgQuery();
+  try{history.replaceState(null,'',cfgQuery());}catch{}
+}
+
+function streamText(runId,full,onDone){
+  const item={type:'assistant',id:uid(),runId,text:'',streaming:true,interrupted:false};
+  S.child.items.push(item);
+  render();
+  let i=0;
+  const step=()=>{
+    i=Math.min(full.length,i+5);
+    item.text=full.slice(0,i);
+    if(i>=full.length){
+      item.streaming=false;
+      render();
+      onDone&&onDone();
+    }else{
+      render();
+      sched(step,55,runId);
+    }
+  };
+  sched(step,70,runId);
+}
+
+function startInitialRun(){
+  const runId='run_fe_01';
+  S.child.items.push(
+    {type:'run',runId,status:'running'},
+    {type:'user',id:uid(),runId,text:'调整 SessionSidebar.tsx 样式，补充子会话层级线与状态点。'}
+  );
+  render();
+  sched(()=>{
+    streamText(runId,'先读取 SessionSidebar.tsx，定位会话行与子项容器样式。',()=>{
+      const rd={type:'tool',id:uid(),runId,name:'read',target:'components/SessionSidebar.tsx',status:'running',stLabel:'执行中',detail:'读取 components/SessionSidebar.tsx'};
+      S.child.items.push(rd);
+      render();
+      sched(()=>{
+        rd.status='done';rd.stLabel='已完成';rd.detail='248 行 · 已定位 .session-row 与子项布局';
+        render();
+        sched(()=>{
+          streamText(runId,'已定位组件结构，准备编辑 SessionSidebar.tsx 增加分支引导线与状态点。',()=>{
+            const ed={type:'tool',id:uid(),runId,name:'edit',target:'components/SessionSidebar.tsx',status:'running',stLabel:'执行中',detail:'+ .session-branch { padding-left: 20px; }\n+ .status-dot { width: 7px; height: 7px; }'};
+            S.child.items.push(ed);
+            render();
+            sched(()=>{
+              ed.status='denied';ed.stLabel='分类器拒绝 · clf-7f2a';
+              ed.detail+='\n[automode] 拒绝 ref=clf-7f2a：修改工作区组件需授权';
+              render();
+              sched(()=>{
+                const au={type:'tool',id:uid(),runId,name:'automode_request_authorization',target:'clf-7f2a · edit components/SessionSidebar.tsx',status:'pending',stLabel:'待授权',detail:'ref: clf-7f2a\nstatement: 允许编辑 components/SessionSidebar.tsx'};
+                S.child.items.push(au);
+                S.child.status='awaiting_approval';
+                S.child.pending={id:uid(),runId,ref:'clf-7f2a',cmd:'edit components/SessionSidebar.tsx',stmt:'允许编辑 components/SessionSidebar.tsx（补充子会话层级与状态点）',toolId:au.id};
+                const pw=S.parent.msgs[1].wait;
+                if(pw.runId===runId&&!pw.result)pw.status='awaiting_approval';
+                syncOwner();
+                render();
+              },320,runId);
+            },620,runId);
+          });
+        },220,runId);
+      },680,runId);
+    });
+  },160,runId);
+}
+
+function decideApproval(kind){
+  const req=S.child.pending;
+  if(!req||S.child.status!=='awaiting_approval')return;
+  const runId=req.runId;
+  S.child.pending=null;
+  const au=S.child.items.find(x=>x.id===req.toolId);
+  let reply='';
+  if(kind==='session'){
+    S.child.grant='session';
+    if(au){au.status='approved';au.stLabel='已批准 · 本会话';au.detail=`decision: approve_session\nreplay: false\nref: ${req.ref}`;}
+    reply='已获本会话授权（不重放原 edit）。后续样式方案已整理：SessionSidebar 分支模式左缩进 18px 并绘制连接线，状态点同步运行、待授权、完成与停止状态。';
+  }else if(kind==='workspace'){
+    S.child.grant='workspace';
+    if(au){au.status='approved';au.stLabel='已批准 · 工作区';au.detail=`decision: approve_workspace\nreplay: false\nref: ${req.ref}`;}
+    reply='已获工作区授权（不重放原 edit）。后续样式方案已整理：分支与平级模式统一 32px 行高，状态点与子会话标签紧凑右对齐。';
+  }else if(kind==='deny'){
+    if(au){au.status='denied';au.stLabel='已拒绝';au.detail=`decision: deny\nref: ${req.ref}`;}
+    reply='已拒绝编辑授权，未修改 SessionSidebar.tsx；已保留只读检查结论。';
+  }else{
+    if(au){au.status='cancelled';au.stLabel='已取消';au.detail=`decision: cancel\nref: ${req.ref}`;}
+    reply='授权请求已取消，未执行组件文件修改。';
+  }
+  S.child.status='running';
+  const pw=S.parent.msgs[1].wait;
+  if(pw.runId===runId&&!pw.result)pw.status='running';
+  render();
+  sched(()=>{
+    streamText(runId,reply,()=>afterTurn(runId,reply));
+  },220,runId);
+}
+
+function afterTurn(runId,lastText){
+  S.child.lastReply=lastText;
+  if(S.child.queue.length>0){
+    const next=S.child.queue.shift();
+    S.child.items.push({type:'user',id:next.id,runId,text:next.text});
+    render();
+    sched(()=>{
+      const r=`已按序处理追加要求「${cut(next.text,26)}」：补充对应交互与样式细节，状态同步保持一致。`;
+      streamText(runId,r,()=>afterTurn(runId,r));
+    },260,runId);
+    return;
+  }
+  settleRun(runId,'completed');
+}
+
+function settleRun(runId,term,extra=''){
+  if(S.child.runId!==runId)return;
+  clearTimers();
+  S.child.status=term;
+  const rh=[...S.child.items].reverse().find(x=>x.type==='run'&&x.runId===runId);
+  if(rh)rh.status=term;
+  S.child.items.push({type:'notice',id:uid(),runId,status:term,text:`${runId} · ${term==='stopped'?'手动停止':'已完成'}${extra}`});
+  const pw=S.parent.msgs[1].wait;
+  if(pw.runId===runId&&!pw.result){
+    pw.status=term;
+    pw.result={
+      runId,
+      status:term,
+      label:SL[term],
+      at:now(),
+      summary:term==='stopped'?'子会话被手动停止，未自然完成。':(S.child.lastReply||'子会话已完成处理。')
+    };
+    S.parent.msgs.push({
+      id:uid(),role:'assistant',
+      text:term==='stopped'
+        ?`frontend（${runId}）已手动停止，未产生自然完成结果。`
+        :`已收到 frontend（${runId}）终态结果：${cut(pw.result.summary,72)}`
+    });
+  }
+  render();
+}
+
+function stopChild(){
+  if(!isBusy())return;
+  const runId=S.child.runId;
+  clearTimers();
+  S.child.items.forEach(x=>{
+    if(x.runId!==runId)return;
+    if(x.type==='assistant'&&x.streaming){x.streaming=false;x.interrupted=true;}
+    if(x.type==='tool'&&x.status==='running'){x.status='stopped';x.stLabel='已中止';}
+  });
+  if(S.child.pending){
+    const au=S.child.items.find(x=>x.id===S.child.pending.toolId);
+    if(au){au.status='stopped';au.stLabel='已中止（手动停止）';au.detail+='\nstopped: manual';}
+    S.child.pending=null;
+  }
+  const dropped=S.child.queue.length;
+  S.child.queue=[];
+  settleRun(runId,'stopped',dropped?`（取消 ${dropped} 条排队）`:'');
+}
+
+function sendChild(raw){
+  const text=raw.trim();
+  if(!text)return;
+  if(isBusy()){
+    S.child.queue.push({id:uid(),text});
+    render();
+    return;
+  }
+  S.runSeq+=1;
+  const runId='run_fe_'+String(S.runSeq).padStart(2,'0');
+  S.child.runId=runId;
+  S.child.status='running';
+  S.child.pending=null;
+  S.child.lastReply='';
+  S.child.items.push(
+    {type:'run',runId,status:'running'},
+    {type:'user',id:uid(),runId,text}
+  );
+  render();
+  sched(()=>{
+    const rd={type:'tool',id:uid(),runId,name:'read',target:'components/SessionSidebar.tsx',status:'running',stLabel:'执行中',detail:`检查上下文：${cut(text,32)}`};
+    S.child.items.push(rd);
+    render();
+    sched(()=>{
+      rd.status='done';rd.stLabel='已完成';rd.detail='已核对当前组件与样式状态';
+      render();
+      sched(()=>{
+        const reply=`新运行 ${runId} 已处理「${cut(text,28)}」：保留历史上下文并输出更新方案，不影响先前运行结果。`;
+        streamText(runId,reply,()=>afterTurn(runId,reply));
+      },220,runId);
+    },560,runId);
+  },180,runId);
+}
+
+function sendParent(raw){
+  const text=raw.trim();
+  if(!text)return;
+  const target=S.mainView==='other'?S.other:S.parent;
+  target.msgs.push({id:uid(),role:'user',text});
+  render();
+  setTimeout(()=>{
+    target.msgs.push({id:uid(),role:'assistant',text:`已记录「${cut(text,30)}」，当前会话状态保持同步。`});
+    render();
+  },280);
+}
+
+function openChildRight(){
+  S.rightOpen=true;
+  S.rightView='child';
+  S.sbOpen=false;
+  syncOwner('right');
+  render();
+}
+function openChildMain(){
+  S.mainView='child';
+  S.sbOpen=false;
+  syncOwner('main');
+  render();
+}
+function openParentMain(){
+  S.mainView='parent';
+  S.sbOpen=false;
+  syncOwner();
+  render();
+}
+
+function renderChildHtml(){
+  return S.child.items.map(it=>{
+    if(it.type==='run'){
+      return `<div class="run-sep"><span>${esc(it.runId)}</span><span>${SL[it.status]||''}</span></div>`;
+    }
+    if(it.type==='user'){
+      return `<div class="msg user"><div class="bub">${esc(it.text)}</div></div>`;
+    }
+    if(it.type==='assistant'){
+      return `<div class="msg asst"><div class="bub">${esc(it.text)}${it.streaming?'<span class="cur"></span>':''}${it.interrupted?'<span class="intr">已中断</span>':''}</div></div>`;
+    }
+    if(it.type==='tool'){
+      return `<div class="tcard"><div class="thead"><span class="tname">${esc(it.name)}</span><span class="ttgt">${esc(it.target)}</span><span class="tst ${it.status}">${esc(it.stLabel)}</span></div><div class="tbody">${esc(it.detail)}</div></div>`;
+    }
+    if(it.type==='notice'){
+      return `<div class="notice ${it.status}">${esc(it.text)}</div>`;
+    }
+    return '';
+  }).join('');
+}
+
+function renderParentHtml(sess){
+  return sess.msgs.map(m=>{
+    if(m.role==='user')return `<div class="msg user"><div class="bub">${esc(m.text)}</div></div>`;
+    let extra='';
+    if(m.sub){
+      extra+=`<div class="tcard"><div class="thead"><span class="tname">subagent_spawn</span><span class="ttgt">${esc(m.sub.agent)} · ${esc(m.sub.runId)}</span><span class="tst done">已派发</span></div><div class="tbody">${esc(m.sub.task)}<br>childId: ${esc(S.child.id)}</div></div>`;
+    }
+    if(m.wait){
+      const w=m.wait,r=w.result;
+      const stCls=r?(r.status==='completed'?'done':'stopped'):(w.status==='awaiting_approval'?'pending':'running');
+      const stTxt=r?r.label:SL[w.status];
+      extra+=`<div class="wcard"><div class="thead"><span class="tname">subagent_wait</span><span class="ttgt">runId: ${esc(w.runId)} · frontend</span><span class="tst ${stCls}">${esc(stTxt)}</span><button class="ibtn bd" type="button" data-open-rp="1">右栏查看</button></div>${
+        r?`<div class="wres"><span class="tname">subagent_result</span><div class="wkv"><span>runId: <b>${esc(r.runId)}</b></span><span>status: <b>${esc(r.status)}</b> (${esc(r.label)})</span><span>reason: <b>${r.status==='stopped'?'user_stop':'natural'}</b></span><span>${esc(r.at)}</span></div><div>${esc(r.summary)}</div></div>`
+        :`<div class="tbody">waiting runId=${esc(w.runId)} · ${esc(SL[w.status])}</div>`
+      }</div>`;
+    }
+    return `<div class="msg asst"><div class="bub">${esc(m.text)}</div>${extra}</div>`;
+  }).join('');
+}
+
+function renderApprSlot(el,pane,showChild){
+  const req=S.child.pending;
+  const active=showChild&&!!req;
+  const isOwner=active&&S.approvalOwner===pane;
+  const sig=active?`${req.id}|${isOwner?'1':'0'}|${S.approvalOwner}`:'0';
+  if(el.dataset.sig===sig)return;
+  el.dataset.sig=sig;
+  if(!active){el.innerHTML='';return;}
+  if(isOwner){
+    el.innerHTML=`<div class="appr" role="region" aria-label="权限审批">
+      <div class="appr-top"><strong>automode_request_authorization</strong><span class="appr-ref">${esc(req.ref)}</span></div>
+      <div class="appr-cmd">${esc(req.cmd)}</div>
+      <div style="font-size:12px;color:#374151">${esc(req.stmt)}</div>
+      <div class="appr-acts">
+        <button class="btn pri" type="button" data-act="session">批准（本会话）</button>
+        <button class="btn" type="button" data-act="workspace">批准（工作区）</button>
+        <button class="btn dan" type="button" data-act="deny">拒绝</button>
+        <button class="btn" type="button" data-act="cancel">取消</button>
+      </div>
+    </div>`;
+  }else{
+    const other=pane==='main'?'右栏':'主区';
+    el.innerHTML=`<div class="appr-pass"><span>待授权（${esc(req.ref)}）· ${other}处理中</span><button class="btn" type="button" data-take="${pane}">切到此栏</button></div>`;
+  }
+}
+
+function renderQueueSlot(el,showChild){
+  const list=showChild?S.child.queue:[];
+  const sig=list.map(x=>x.id).join(',');
+  if(el.dataset.sig===sig)return;
+  el.dataset.sig=sig;
+  if(!list.length){el.innerHTML='';return;}
+  el.innerHTML=`<div class="qbar" aria-label="待发送队列">
+    <div class="qhead"><span>排队（FIFO）</span><span>${list.length}</span></div>
+    ${list.map((q,i)=>`<div class="qitem"><span class="qidx">#${i+1}</span><span class="qtxt">${esc(q.text)}</span><button class="qdel" type="button" data-qdel="${q.id}" aria-label="移除排队消息">×</button></div>`).join('')}
+  </div>`;
+}
+
+function setHtmlKeepScroll(el,html,sig){
+  if(el.dataset.sig===sig)return;
+  const stick=el.scrollHeight-el.scrollTop-el.clientHeight<48;
+  el.dataset.sig=sig;
+  el.innerHTML=html;
+  if(stick)el.scrollTop=el.scrollHeight;
+}
+
+function renderSidebar(){
+  const items=[];
+  const pAct=S.mainView==='parent';
+  const cMain=S.mainView==='child';
+  const cRight=S.rightOpen&&S.rightView==='child';
+  items.push(`<button class="srow${pAct?' act':''}" type="button" data-s="parent" aria-current="${pAct?'page':'false'}"><span class="dot completed"></span><span class="sname">${esc(S.parent.title)}</span></button>`);
+  if(cfg.show==='1'){
+    const cls=['srow',cfg.layout==='branch'?'branch':'',cMain?'act':'',cRight?'rp-hit':''].filter(Boolean).join(' ');
+    items.push(`<button class="${cls}" type="button" data-s="child" aria-current="${cMain?'page':'false'}"><span class="dot ${S.child.status}"></span><span class="sname">${esc(S.child.agent)}</span><span class="tag">子会话</span></button>`);
+  }
+  const oAct=S.mainView==='other';
+  items.push(`<button class="srow${oAct?' act':''}" type="button" data-s="other" aria-current="${oAct?'page':'false'}"><span class="dot"></span><span class="sname">${esc(S.other.title)}</span></button>`);
+  E.sbList.innerHTML=items.join('');
+  E.sbCount.textContent=cfg.show==='1'?'3':'2';
+  E.paramPop.hidden=!S.paramOpen;
+  E.paramBtn.setAttribute('aria-expanded',String(S.paramOpen));
+  E.paramPop.querySelectorAll('button[data-p]').forEach(b=>{
+    b.disabled = cfg.show === '0' && b.dataset.p !== 'show';
+    b.setAttribute('aria-pressed',String(cfg[b.dataset.p]===b.dataset.v));
+  });
+}
+
+function render(){
+  syncOwner();
+  E.app.classList.toggle('rp-closed',!S.rightOpen);
+  E.app.classList.toggle('sb-open',S.sbOpen);
+  E.rpToggle.classList.toggle('on',S.rightOpen);
+  E.rpToggle.setAttribute('aria-expanded',String(S.rightOpen));
+  E.rpBtnDot.className='dot '+S.child.status;
+  E.rpTabDot.className='dot '+S.child.status;
+  renderSidebar();
+
+  const childSig=S.child.runId+'|'+S.child.status+'|'+S.child.items.map(x=>x.id+(x.text?x.text.length:'')+(x.status||'')+(x.stLabel||'')+(x.streaming?'1':'0')).join(';');
+  const mChild=mainIsChild();
+  E.mBack.hidden=!mChild;
+  if(mChild){
+    E.mTitle.textContent=S.child.agent;
+    E.mMeta.textContent=S.child.runId;
+    E.mSt.hidden=false;E.mSt.className='pill '+S.child.status;E.mSt.textContent=SL[S.child.status];
+    E.mGr.hidden=!S.child.grant;E.mGr.textContent=S.child.grant==='workspace'?'工作区授权':'本会话授权';
+    setHtmlKeepScroll(E.mMsgs,renderChildHtml(),'c|'+childSig);
+    E.mInput.placeholder=isBusy()?'追加消息（忙时按 FIFO 排队）…':'发送新指令（启动新 run）…';
+    E.mStop.hidden=!isBusy();
+    E.mSend.textContent=isBusy()?'排队':'发送';
+  }else{
+    const sess=S.mainView==='other'?S.other:S.parent;
+    const pw=S.parent.msgs[1].wait;
+    const pSig=S.mainView+'|'+sess.msgs.length+'|'+(S.mainView==='parent'?(pw.status+'|'+(pw.result?pw.result.runId+pw.result.status:'0')):'o');
+    E.mTitle.textContent=sess.title;
+    E.mMeta.textContent=sess.model;
+    E.mSt.hidden=true;E.mGr.hidden=true;
+    setHtmlKeepScroll(E.mMsgs,renderParentHtml(sess),pSig);
+    E.mInput.placeholder='输入消息…';
+    E.mStop.hidden=true;
+    E.mSend.textContent='发送';
+  }
+  renderApprSlot(E.mAppr,'main',mChild);
+  renderQueueSlot(E.mQueue,mChild);
+
+  const rChild=S.rightView==='child';
+  E.rpList.hidden=rChild;
+  E.rpDetail.hidden=!rChild;
+  E.rpList.innerHTML=`<button class="ccard" type="button" data-open-child="1">
+    <div class="ccard-top">
+      <span class="dot ${S.child.status}"></span>
+      <span class="ccard-name">${esc(S.child.agent)}</span>
+      <span class="ccard-meta">${esc(S.child.runId)}</span>
+      <span class="sp"></span>
+      <span class="pill ${S.child.status}">${SL[S.child.status]}</span>
+    </div>
+    <div class="ccard-task">${esc(S.child.task)}</div>
+    ${S.child.queue.length?`<div class="ccard-meta">排队 ${S.child.queue.length}</div>`:''}
+  </button>`;
+  E.rpName.textContent=S.child.agent;
+  E.rpRun.textContent=S.child.runId;
+  E.rpSt.className='pill '+S.child.status;
+  E.rpSt.textContent=SL[S.child.status];
+  E.rpGr.hidden=!S.child.grant;
+  E.rpGr.textContent=S.child.grant==='workspace'?'工作区授权':'本会话授权';
+  setHtmlKeepScroll(E.rpMsgs,renderChildHtml(),'rc|'+childSig);
+  E.rpInput.placeholder=isBusy()?'追加消息（忙时按 FIFO 排队）…':'发送新指令（启动新 run）…';
+  E.rpStop.hidden=!isBusy();
+  E.rpSend.textContent=isBusy()?'排队':'发送';
+  renderApprSlot(E.rpAppr,'right',rightIsChild());
+  renderQueueSlot(E.rpQueue,rightIsChild());
+}
+
+E.sbList.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-s]');
+  if(!b)return;
+  const k=b.dataset.s;
+  if(k==='parent')openParentMain();
+  else if(k==='other'){S.mainView='other';S.sbOpen=false;syncOwner();render();}
+  else if(k==='child'){cfg.target==='right'?openChildRight():openChildMain();}
+});
+E.rpList.addEventListener('click',e=>{if(e.target.closest('[data-open-child]'))openChildRight();});
+E.rpBack.addEventListener('click',()=>{S.rightView='list';syncOwner();render();});
+E.mBack.addEventListener('click',openParentMain);
+E.rpToggle.addEventListener('click',()=>{S.rightOpen=!S.rightOpen;if(S.rightOpen)S.sbOpen=false;syncOwner();render();});
+E.rpClose.addEventListener('click',()=>{S.rightOpen=false;syncOwner();render();});
+E.sbToggle.addEventListener('click',()=>{S.sbOpen=!S.sbOpen;if(S.sbOpen&&window.innerWidth<=720)S.rightOpen=false;syncOwner();render();});
+E.sbClose.addEventListener('click',()=>{S.sbOpen=false;render();});
+E.bdrop.addEventListener('click',()=>{S.sbOpen=false;if(window.innerWidth<=720)S.rightOpen=false;syncOwner();render();});
+E.paramBtn.addEventListener('click',()=>{S.paramOpen=!S.paramOpen;render();});
+E.paramPop.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-p]');
+  if(!b)return;
+  cfg[b.dataset.p]=b.dataset.v;
+  syncUrl();
+  render();
+});
+
+document.addEventListener('click',e=>{
+  if(S.paramOpen&&!e.target.closest('#param-pop')&&!e.target.closest('#param-btn')){S.paramOpen=false;render();}
+  const rpOpen=e.target.closest('[data-open-rp]');
+  if(rpOpen){openChildRight();return;}
+  const act=e.target.closest('button[data-act]');
+  if(act){decideApproval(act.dataset.act);return;}
+  const take=e.target.closest('button[data-take]');
+  if(take){
+    const p=take.dataset.take;
+    syncOwner(p);
+    render();
+    const first=document.querySelector(`#${p==='main'?'main':'rp'}-approval .btn.pri`);
+    if(first)first.focus();
+    return;
+  }
+  const qd=e.target.closest('button[data-qdel]');
+  if(qd){S.child.queue=S.child.queue.filter(x=>x.id!==qd.dataset.qdel);render();}
+});
+
+function bindComposer(form,input,stopBtn,isRight){
+  form.addEventListener('submit',e=>{
+    e.preventDefault();
+    const v=input.value;
+    if(!v.trim())return;
+    input.value='';
+    if(isRight||mainIsChild())sendChild(v);
+    else sendParent(v);
+  });
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}
+  });
+  stopBtn.addEventListener('click',stopChild);
+}
+bindComposer(E.mForm,E.mInput,E.mStop,false);
+bindComposer(E.rpForm,E.rpInput,E.rpStop,true);
+
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(S.paramOpen){S.paramOpen=false;render();E.paramBtn.focus();return;}
+  if(S.sbOpen){S.sbOpen=false;render();return;}
+  if(window.innerWidth<=720&&S.rightOpen){S.rightOpen=false;syncOwner();render();}
+});
+
+syncUrl();
+startInitialRun();
+})();
+</script>
+</body>
+</html>
