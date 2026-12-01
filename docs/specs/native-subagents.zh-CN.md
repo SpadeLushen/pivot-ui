@@ -22,7 +22,7 @@
 1. **类型与层级分开。** `List layout` 的 `Branch` 改为 **Children**（中文「子会话」），`Flat` 仍为「平级」。只改显示文案，保留持久化值 `branch`。侧栏依 `session.subagent` 而非缩进深度选图标：原生孩子使用 `Bot`，在 Children、Flat 和搜索结果中均可辨认；普通 Fork 与 worktree 行的 `GitFork` 不变。展开箭头和运行、待审批标记各自保留。
 2. **一次点击同时定位父子。** `AppShell` 用同一个打开请求携带 parentId、childId 和工作区：父已在主区则复用，不在则恢复父；右栏按 childId 打开原实例。主区是否已打开孩子不影响这条规则。快速点击不同家庭时只应用最后一次请求，不能拼成 A 父 / B 子。父文件已删除时，右栏仍可读孩子历史，主区显示父会话不可用，不把无关会话当作父会话。
 3. **孩子是会话，不是可新建的工具。** 从右栏启动器和 `+` 菜单去掉 Subagents（含 `New Subagents`）；其他工具按钮不变。首页直接在工具按钮组下列出直属子会话，每行显示会话标题、角色和状态，无孩子时不占一块空面板。点行打开的是以该孩子标题命名的详情，不是名为 Subagents 的容器。从详情或其他工具可返回右栏首页，无须关闭已有工具或文件。首页按主区父会话取直属孩子；若主区是孩子，按其 parentId 取同一家庭。切换主区不会替换已固定的孩子。恢复旧右栏布局时，将有效的旧子详情恢复为该孩子，空 Subagents 工具页回首页，不丢文件或其他工具标签。
-4. **父代理提供任务标题。** `subagent_spawn` 新增必填 `title`，与角色 `name`、任务 `prompt` 独立。例如 `name: frontend`、`title: 优化模型选择器`。缺失或全空白时，在占用并发名额或创建文件前返回参数错误。由创建孩子的同一 SessionManager 写初始 `session_info.name`，替代「角色名 · ID 尾号」；不改变首条 identity 及其角色字段。侧栏、右栏行和详情统一读取当前会话名；父工具以 childId 寻址，可同时返回标题供辨认。用户重命名优先，后续 send / 新 run 不重置标题；既有孩子不批量改名。
+4. **父代理提供任务标题。** `subagent_spawn` 新增必填 `title`，与角色 `role`、任务 `prompt` 独立。例如 `role: frontend`、`title: 优化模型选择器`。缺失或全空白时，在占用并发名额或创建文件前返回参数错误。由创建孩子的同一 SessionManager 写初始 `session_info.name`，替代「角色名 · ID 尾号」；不改变首条 identity 及其角色字段。侧栏、右栏行和详情统一读取当前会话名；父工具以 childId 寻址，可同时返回标题供辨认。用户重命名优先，后续 send / 新 run 不重置标题；既有孩子不批量改名。
 
 5. **原生子代理会话不显示未读标志。** 左侧列表（Children、Flat、搜索结果）和右栏子会话入口均不显示未读点、未读计数或「有新活动」提示。只改变未读状态的呈现，不将子会话自动标为已读。运行、待审批、失败等状态仍照常显示；普通会话和普通 Fork 的未读行为不变。
 
@@ -47,7 +47,7 @@
 - 在 `lib/rpc-manager.ts` 抽共用创建路径，接受**已创建的** SessionManager。spawn 在父 ID 下原子预留名额，调用 SDK 的 `SessionManager.create(cwd, sessionDir, {parentSession: parentFile})`；拿到真实 ID 后在现有启动锁登记，再交同一 manager 给 `createAgentSessionFromServices`，注册到现有 wrapper 表。启动失败回收预留，绝不重新 open 同一文件启动第二个 writer。子任务归后端，不归父页面、父 wrapper 的闲置寿命或浏览器连接。
 - 文件头后第一条为 custom / `pivot-subagents.identity`，data 为 `{version:1,kind:"subagent",name,parentSessionId,sessionId}`；随后写角色快照和运行记录。索引核对标记中的 ID 与头 ID；只看 parentSession 或 fork 复制来的 identity 不算子会话。强类型、归属校验同样用于恢复、API 和工具（不采信调用方自报的父 ID）。旧 identity 视为普通历史。
 - 所有入口——派生、父 send、浏览器命令、关闭后恢复及 SSE 冷启动——都经过同一取得 wrapper 的路径；根据身份装配 child 策略，不能通过普通聊天恢复路径升级权限。仅看结束历史走只读 reader，不创建 runtime。父侧持久记录派生引用，以便启动失败、尚无子文件时也能给出该 run 的明确结局。
-- 父侧用 SDK `customTools` 注入七个管理工具；子侧只注入自己的 `subagent_inbox`，工作工具从子会话已加载的工具集中按 Tools 设置提供。子工具闭包不持有父管理入口，父工具只能寻址自己的直接孩子。首条指令独立，不复制父上下文或凭据到提示词。
+- 父侧用 SDK `customTools` 注入角色查询和子会话管理工具；子侧只注入自己的 `subagent_inbox`，工作工具从子会话已加载的工具集中按 Tools 设置提供。子工具闭包不持有父管理入口，父工具只能寻址自己的直接孩子。首条指令独立，不复制父上下文或凭据到提示词。
 
 子 wrapper 维护单一 FIFO 和执行器：父指令与浏览器消息在接收临界区取得单调 seq，先记接受再报告；一个 prompt 结算后才投递下一条，不用 steer 插队。父指令持久保存原文、runId、seq 和 delivery，inbox 支持游标分页、压缩后逐字取回。用户输入仍用普通 user message（含已有附件语义），不写入父 inbox。子页面把活动中发送投到同一 FIFO；不允许既有 steer/follow-up 切换、扩展命令或重复 HTTP 请求绕过该入口。父指令按文本投递，不作为 slash 命令执行。
 
@@ -55,7 +55,8 @@
 
 | 工具 | 承诺 |
 | --- | --- |
-| `subagent_spawn({name,title,prompt})` | 首条 user entry 已提交到该持久子文件即返回 childId、runId、seq、state，不等模型最终回复。SDK preflight receipt 不算落盘。若扩展绑定期间已有交互，右栏可先通过父引用 + 当前 wrapper 找到 starting 的子会话，不必等 spawn 返回才有应答入口。 |
+| `subagent_list_roles()` | 读取当前配置，返回角色的 `role` 和 `description`；`role` 可直接用于派生。 |
+| `subagent_spawn({role,title,prompt})` | 首条 user entry 已提交到该持久子文件即返回 childId、runId、seq、state，不等模型最终回复。SDK preflight receipt 不算落盘。若扩展绑定期间已有交互，右栏可先通过父引用 + 当前 wrapper 找到 starting 的子会话，不必等 spawn 返回才有应答入口。 |
 | `subagent_list()` / `subagent_status(childId)` | 返回直属孩子及其当前 runId、state、pending、等待审批标记和终止原因；不等待运行结束。 |
 | `subagent_send(childId,prompt)` | 忙时同 run 追加；闲时原 child 开新 run。父 send 和子页发消息采用同一并发准入，包括父 wrapper 已释放的情形。 |
 | `subagent_wait(childId,runId?,timeoutMs?)` | 入口固定目标 runId；取消/超时只注销该 waiter，不持父调度锁，不占子审批通道，不 abort 孩子。 |

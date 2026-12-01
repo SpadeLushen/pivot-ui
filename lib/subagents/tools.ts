@@ -3,20 +3,23 @@ import { Type, type Static, type TSchema } from "typebox";
 import { busyChild, childStatus, listChildren, rows, sendChild, spawnChild, stopChild, waitChild } from "./runs";
 import { enabledConfig } from "./config";
 const id=Type.String({minLength:1}),target=Type.Object({childId:id}),round={childId:id,runId:Type.Optional(id)};
+function listRoles() {
+  return enabledConfig().agents.map(({name, description}) => ({role: name, description}));
+}
 function tool<P extends TSchema>(n:string,description:string,parameters:P,act:(p:Static<P>,s?:AbortSignal)=>unknown) {
   const name="subagent_"+n;
   return defineTool({name,label:"Subagent "+n,description,parameters,
-    ...(n==="spawn"?{prepareLoadout(){let roles="";try{roles=enabledConfig().agents.map(r=>r.name+": "+r.description).join("\n");}catch{}return {descriptions:{[name]:description+"\nRoles:\n"+roles}};}}:{}),
     async execute(_id,args,signal){signal?.throwIfAborted();const value=await act(args,signal);return {content:[{type:"text",text:JSON.stringify(value)}],details:value};}});
 }
 export function parentTools(sm:SessionManager){
   const parent=sm.getSessionId();
   return [
-    tool("spawn", "Start a persistent Pivot child. Give it a task-specific session title and the full task context.", Type.Object({
-      name: Type.String({minLength: 1, description: "Configured role name, e.g. frontend."}),
+    tool("list_roles", "List currently configured Pivot subagent roles and their descriptions.", Type.Object({}), listRoles),
+    tool("spawn", "Start a persistent Pivot child with a task-specific title and full task context. Before each spawn, call subagent_list_roles to choose a currently configured role.", Type.Object({
+      role: Type.String({minLength: 1, description: "Exact role returned by subagent_list_roles."}),
       title: Type.String({minLength: 1, pattern: "\\S", description: "Short user-facing title for this task, not the role name or full instructions."}),
       prompt: Type.String({minLength: 1, description: "Complete instructions and relevant context for the child."}),
-    }), ({name, title, prompt}) => spawnChild(sm, name, title, prompt)),
+    }), ({role, title, prompt}) => spawnChild(sm, role, title, prompt)),
     tool("list","List this parent's children and latest runs.",Type.Object({}),async()=>(await listChildren(parent)).map(({info,...r})=>r)),
     tool("status","Inspect a child without waiting.",Type.Object(round),p=>childStatus(parent,p.childId,p.runId)),
     tool("wait","Wait for this run. Timeout or caller cancellation leaves the child running.",Type.Object({...round,timeoutMs:Type.Optional(Type.Integer({minimum:0,maximum:2147483647}))}),(p,s)=>waitChild(parent,p.childId,p.runId,p.timeoutMs,s)),
