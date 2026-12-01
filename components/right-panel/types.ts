@@ -40,9 +40,20 @@ export interface FilePanelTab {
   sourceSessionId?: string | null;
 }
 
-export type RightPanelTab = ToolPanelTab | FilePanelTab;
+export interface SubagentPanelTab {
+  id: string;
+  type: "subagent";
+  childId: string;
+  parentId: string;
+  cwd: string;
+  label?: string;
+}
+
+export type RightPanelTab = ToolPanelTab | FilePanelTab | SubagentPanelTab;
 
 export interface RightPanelHandle {
   openFile: (filePath: string, fileName: string, sourceSessionId?: string | null) => void;
   revealInFileTree: (filePath: string, isDir?: boolean) => void;
+  goHomeIfShowingChild: (childId: string) => void;
+  closeChildTab: (childId: string) => void;
 }

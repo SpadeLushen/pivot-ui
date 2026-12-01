@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Archive, Box, Check, ChevronDown, ChevronRight, Copy, Folder, FolderPlus, GitFork, List, LoaderCircle, MoreHorizontal, Network, PanelLeftClose, Pencil, PlugZap, Plus, RefreshCw, Settings, ScrollText, Tag, Trash2, X } from "lucide-react";
+import { Archive, Bot, Box, Check, ChevronDown, ChevronRight, Copy, Folder, FolderPlus, GitFork, List, LoaderCircle, MoreHorizontal, Network, PanelLeftClose, Pencil, PlugZap, Plus, RefreshCw, Settings, ScrollText, Tag, Trash2, X } from "lucide-react";
 import type { SessionInfo } from "@/lib/types";
 import type { UnreadSessions } from "@/lib/session-unread";
 import { formatRelativeTime, sessionTitle } from "@/lib/session-display";
@@ -26,6 +26,9 @@ import { useDraftActivity } from "@/hooks/useDraftActivity";
 import { DraftIndicator } from "./DraftIndicator";
 
 interface Props {
+  childLayout?: "branch"|"flat";
+  showChildren?: boolean;
+  onChildListClick?: (child:SessionInfo)=>void;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo) => void;
   onSessionRenamed?: (sessionId: string, name: string | undefined) => void;
@@ -310,8 +313,8 @@ interface SessionTreeNode {
   children: SessionTreeNode[];
 }
 
-function buildSessionTree(sessions: SessionInfo[], showForkHierarchy: boolean): SessionTreeNode[] {
-  if (!showForkHierarchy) {
+function buildSessionTree(sessions: SessionInfo[], showForkHierarchy: boolean, childBranches=false): SessionTreeNode[] {
+  if (!showForkHierarchy && !childBranches) {
     return sessions
       .map((session) => ({ session, children: [] }))
       .sort((a, b) => b.session.modified.localeCompare(a.session.modified));
@@ -325,11 +328,19 @@ function buildSessionTree(sessions: SessionInfo[], showForkHierarchy: boolean): 
   // Build a map of parentSessionId chains so we can resolve missing ancestors
   const parentOf = new Map<string, string>();
   for (const s of sessions) {
-    if (s.parentSessionId) parentOf.set(s.id, s.parentSessionId);
+    const parent = s.subagent ? childBranches && s.subagent.parentSessionId : showForkHierarchy && s.parentSessionId;
+    if (parent) parentOf.set(s.id, parent);
   }
 
-  // Walk up the parentSessionId chain to find the nearest ancestor that exists in byId
+  // Walk up the parentSessionId chain to find the nearest ancestor that exists in byId.
+  // Native subagent children attach only to their direct parent (orphans stay top-level
+  // instead of being adopted by an unrelated grandparent).
   function resolveAncestor(id: string): string | null {
+    const node = byId.get(id);
+    if (node?.session.subagent) {
+      const directParent = parentOf.get(id);
+      return directParent && byId.has(directParent) ? directParent : null;
+    }
     let cur = parentOf.get(id);
     const visited = new Set<string>();
     while (cur) {
@@ -463,13 +474,14 @@ function SidebarNavigationAction({ label, disabled, onClick, children }: { label
   );
 }
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
+export function SessionSidebar({ childLayout="branch",showChildren=true,onChildListClick,selectedSessionId, onSelectSession, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const { preferences } = usePreferences();
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const search = useSessionSearch(allSessions, searchQuery);
+  const listedSessions=useMemo(()=>showChildren?allSessions:allSessions.filter(s=>!s.subagent),[allSessions,showChildren]);
+  const search = useSessionSearch(listedSessions, searchQuery);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
@@ -497,7 +509,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const [unreadSessions, setUnreadSessions] = useState<UnreadSessions>({});
   const [readPending, setReadPending] = useState<Set<string>>(() => new Set());
-  const unreadSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "success" && !readPending.has(id))), [unreadSessions, readPending]);
+  const subagentSessionIds = useMemo(() => new Set(allSessions.filter((s) => Boolean(s.subagent)).map((s) => s.id)), [allSessions]);
+  const unreadSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "success" && !readPending.has(id) && !subagentSessionIds.has(id))), [unreadSessions, readPending, subagentSessionIds]);
   const errorSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "error" && !readPending.has(id))), [unreadSessions, readPending]);
   const waitingSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "waiting")), [unreadSessions]);
   const { records: workspaceRecords, ready: workspacesReady, error: workspaceError, refresh: refreshWorkspaces, update: updateWorkspace } = useWorkspaceRegistry();
@@ -625,6 +638,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
       const id = selectedSessionId;
       if (!id || document.visibilityState !== "visible" || runningSessionIds.has(id) || pendingReadRef.current.has(id)) return;
       const status = unreadSessions[id];
+      if (subagentSessionIds.has(id)) return;
       if (status !== "success" && status !== "error") return;
       pendingReadRef.current.add(id);
       setReadPending((previous) => new Set(previous).add(id));
@@ -647,7 +661,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
     markRead();
     document.addEventListener("visibilitychange", markRead);
     return () => document.removeEventListener("visibilitychange", markRead);
-  }, [selectedSessionId, runningSessionIds, unreadSessions]);
+  }, [selectedSessionId, runningSessionIds, unreadSessions, subagentSessionIds]);
 
   useEffect(() => {
     if (explorerRefreshKey !== undefined) setExplorerKey((k) => k + 1);
@@ -819,9 +833,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
   const handleSelectSessionFromList = useCallback((s: SessionInfo) => {
     workspaceSelectionGeneration.current++;
     if (s.cwd) setSelectedCwd(s.cwd);
-    onSelectSession(s);
+    if(s.subagent && onChildListClick)onChildListClick(s);else onSelectSession(s);
     if (isMobile) onClose?.();
-  }, [isMobile, onClose, onSelectSession]);
+  }, [isMobile, onClose, onSelectSession,onChildListClick]);
 
   const handleNewSession = useCallback(() => {
     if (!selectedCwd) return;
@@ -1059,7 +1073,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
     : search.matches;
 
   // Only the display changes; retain the recorded Fork relationships.
-  const sessionTree = buildSessionTree(filteredSessions, !search.phrase && preferences["fork-hierarchy-enabled"]);
+  const sessionTree = buildSessionTree(filteredSessions.filter(s=>showChildren||!s.subagent), !search.phrase && preferences["fork-hierarchy-enabled"], !search.phrase && childLayout==="branch");
 
   return (
     <>
@@ -1435,7 +1449,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
       )}
     </div>
     <DirectoryPickerModal open={directoryPickerOpen} onClose={() => setDirectoryPickerOpen(false)} onSelect={selectWorkspaceDirectory} />
-    {allWorkspacesOpen && <AllWorkspacesModal entries={workspaceEntries} sessions={allSessions}
+    {allWorkspacesOpen && <AllWorkspacesModal entries={workspaceEntries} sessions={listedSessions}
       draftSessionIds={draftSessionIds} workspaceDraftUpdates={workspaceDraftUpdates}
       onClose={() => setAllWorkspacesOpen(false)} onSelect={handleProjectSelect} onSelectSession={handleSelectSessionFromList}
       onTag={setTagWorkspace} onUpdate={updateWorkspace} />}
@@ -1457,6 +1471,7 @@ function SessionTreeItem({
   onRenamed,
   onSessionDeleted,
   depth,
+  isLastChild = false,
 }: {
   node: SessionTreeNode;
   selectedSessionId: string | null;
@@ -1469,6 +1484,7 @@ function SessionTreeItem({
   onRenamed?: (sessionId: string, name: string | undefined) => void;
   onSessionDeleted?: (id: string) => void;
   depth: number;
+  isLastChild?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const hasChildren = node.children.length > 0;
@@ -1481,7 +1497,7 @@ function SessionTreeItem({
           <div style={{
             position: "absolute",
             left: depth * 12 + 6,
-            top: 0, bottom: 0,
+            top: 0, bottom: isLastChild ? "50%" : 0,
             width: 1,
             background: "var(--border)",
             pointerEvents: "none",
@@ -1493,7 +1509,7 @@ function SessionTreeItem({
           isRunning={runningSessionIds.has(node.session.id)}
           isWaiting={waitingSessionIds.has(node.session.id)}
           isError={errorSessionIds.has(node.session.id)}
-          isUnread={unreadSessionIds.has(node.session.id)}
+          isUnread={!node.session.subagent && unreadSessionIds.has(node.session.id)}
           hasDraft={draftSessionIds.has(node.session.id)}
           onClick={() => onSelectSession(node.session)}
           onRenamed={onRenamed}
@@ -1506,9 +1522,10 @@ function SessionTreeItem({
       </div>
       {hasChildren && !collapsed && (
         <div>
-          {node.children.map((child) => (
+          {node.children.map((child, index) => (
             <SessionTreeItem
               key={child.session.id}
+              isLastChild={index === node.children.length - 1}
               node={child}
               selectedSessionId={selectedSessionId}
               runningSessionIds={runningSessionIds}
@@ -1804,10 +1821,12 @@ function SessionItem({
       ) : (
         /* ── Normal view ── */
         <>
-          {/* Fork indicator for child sessions */}
-          {depth > 0 && (
+          {/* Icon by session type: native subagent always uses Bot across Children, Flat, and Search; normal Fork uses GitFork when nested. */}
+          {session.subagent ? (
+            <Bot size={13} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
+          ) : depth > 0 ? (
             <GitFork size={10} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
-          )}
+          ) : null}
           {isRunning && !isWaiting && <RunningSessionIndicator />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div
@@ -1821,14 +1840,19 @@ function SessionItem({
                 lineHeight: 1.4,
                 color: "var(--text)",
               }}
-              title={isWaiting ? `${title} · Waiting for user interaction` : isRunning ? `${title} · Agent running…` : isError ? `${title} · Execution failed` : isUnread ? `${title} · New activity` : title}
+              title={isWaiting ? `${title} · Waiting for user interaction` : isRunning ? `${title} · Agent running…` : isError ? `${title} · Execution failed` : (!session.subagent && isUnread) ? `${title} · New activity` : title}
             >
-              {isWaiting ? <WaitingSessionIndicator /> : !isRunning && (isError ? <ErrorSessionIndicator /> : isUnread ? <UnreadSessionIndicator /> : null)}
+              {isWaiting ? <WaitingSessionIndicator /> : !isRunning && (isError ? <ErrorSessionIndicator /> : (!session.subagent && isUnread) ? <UnreadSessionIndicator /> : null)}
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
                 {title}
               </span>
             </div>
             <div style={{ marginTop: 2, display: "flex", alignItems: "center", gap: 8, color: "var(--text-dim)", fontSize: 11, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" }}>
+              {session.subagent && (
+                <span className="sidebar-subagent-role" title={session.subagent.name}>
+                  {session.subagent.name}
+                </span>
+              )}
               <span title={session.modified}>{formatRelativeTime(session.modified)}</span>
               <span>{session.messageCount} msgs</span>
               {session.worktreeBranch && (

@@ -1,40 +1,182 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Maximize2, Minimize2, PanelLeftClose, PanelRightClose, Plus } from "lucide-react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Bot, Home, Maximize2, Minimize2, PanelLeftClose, PanelRightClose, Plus } from "lucide-react";
 import { TabBar, type Tab } from "../TabBar";
 import { FileTab } from "./FileTab";
+import { SubagentDetailView } from "./SubagentDetailView";
+import "./subagents.css";
 import { getRightPanelTool, rightPanelTools } from "./tool-registry";
-import type { FilePanelTab, RightPanelHandle, RightPanelTab, ToolPanelTab } from "./types";
+import type { FilePanelTab, RightPanelHandle, RightPanelTab, SubagentPanelTab, ToolPanelTab } from "./types";
 import { useI18n } from "@/lib/i18n";
+import { sessionTitle } from "@/lib/session-display";
+import { subagentStatusKey, useSubagentChildren, type SubagentChildItem } from "@/hooks/useSubagentChildren";
+import type { SessionInfo } from "@/lib/types";
+
+export interface ChildOpenRequest {
+  requestId: number;
+  childId: string;
+  parentId: string;
+  cwd: string;
+  project: string;
+  label?: string;
+}
 
 interface Props {
+  requestedChild?: ChildOpenRequest;
+  sourceParentId?: string;
+  onOpenChildWithParent?: (child: { childId: string; parentId: string; cwd: string; project: string; label?: string }) => void;
+  onMoveChildHere?: (parentId: string) => void;
+  onSessionNameChange?: (sessionId: string, name: string | undefined) => void;
+  renamedSession?: { sessionId: string; name: string | undefined; seq: number } | null;
+  onChildAgentEnd?: () => void;
   workspaceCwd: string | null;
   workspaceProjectRoot: string | null;
   sourceSessionId: string | null;
   explorerRefreshKey: number;
+  sessionListRefreshKey?: number;
   onAtMention: (relativePath: string, isDir: boolean) => void;
   onPanelOpened: () => void;
 }
 
+type LegacyToolPanelTab = Partial<ToolPanelTab> & {
+  childId?: unknown;
+  childParentId?: unknown;
+};
+
 type SavedPanelState = {
   fileTabs: FilePanelTab[];
   toolTabs: ToolPanelTab[];
+  subagentTabs: SubagentPanelTab[];
   activeTabId: string | null;
   panelOpen: boolean;
 };
 
-function loadPanelState(cwd: string): SavedPanelState | null {
+function subagentTabId(childId: string): string {
+  return `subagent:${childId}`;
+}
+
+function isFilePanelTab(tab: unknown): tab is FilePanelTab {
+  if (!tab || typeof tab !== "object") return false;
+  const candidate = tab as Partial<FilePanelTab>;
+  return candidate.type === "file"
+    && typeof candidate.id === "string"
+    && typeof candidate.label === "string"
+    && typeof candidate.filePath === "string"
+    && typeof candidate.workspaceCwd === "string";
+}
+
+function isToolPanelTab(tab: unknown): tab is ToolPanelTab {
+  if (!tab || typeof tab !== "object") return false;
+  const candidate = tab as Partial<ToolPanelTab>;
+  return candidate.type === "tool"
+    && candidate.toolId !== "terminal"
+    && typeof candidate.id === "string"
+    && typeof candidate.toolId === "string"
+    && typeof candidate.cwd === "string"
+    && (candidate.label === undefined || typeof candidate.label === "string")
+    && Boolean(getRightPanelTool(candidate.toolId));
+}
+
+function isSubagentPanelTab(tab: unknown): tab is SubagentPanelTab {
+  if (!tab || typeof tab !== "object") return false;
+  const candidate = tab as Partial<SubagentPanelTab>;
+  return candidate.type === "subagent"
+    && typeof candidate.id === "string"
+    && typeof candidate.childId === "string"
+    && candidate.childId.length > 0
+    && typeof candidate.parentId === "string"
+    && candidate.parentId.length > 0
+    && typeof candidate.cwd === "string"
+    && (candidate.label === undefined || typeof candidate.label === "string");
+}
+
+function loadPanelState(project: string, activeCwd: string): SavedPanelState | null {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(`pi-right-panel:${cwd}`) ?? "null") as Partial<SavedPanelState> | null;
+    const saved = JSON.parse(window.localStorage.getItem(`pi-right-panel:${project}`) ?? "null") as {
+      fileTabs?: unknown[];
+      toolTabs?: unknown[];
+      subagentTabs?: unknown[];
+      activeTabId?: unknown;
+      panelOpen?: unknown;
+    } | null;
     if (!saved || !Array.isArray(saved.fileTabs) || !Array.isArray(saved.toolTabs)) return null;
-    const fileTabs = saved.fileTabs.filter((tab): tab is FilePanelTab => Boolean(tab && tab.type === "file" && typeof tab.id === "string" && typeof tab.label === "string" && typeof tab.filePath === "string" && typeof tab.workspaceCwd === "string"));
+
+    const fileTabs = saved.fileTabs.filter(isFilePanelTab);
     // PTYs are restored from the server registry. Keeping them here could recreate
     // one after the server has been restarted and the original process is gone.
-    const toolTabs = saved.toolTabs.filter((tab): tab is ToolPanelTab => Boolean(tab && tab.type === "tool" && tab.toolId !== "terminal" && typeof tab.id === "string" && typeof tab.toolId === "string" && typeof tab.cwd === "string" && (tab.label === undefined || typeof tab.label === "string") && getRightPanelTool(tab.toolId)));
-    const tabs = [...toolTabs, ...fileTabs];
-    const activeTabId = typeof saved.activeTabId === "string" && tabs.some((tab) => tab.id === saved.activeTabId) ? saved.activeTabId : (tabs.length > 0 ? tabs[tabs.length - 1].id : null);
-    return { fileTabs, toolTabs, activeTabId, panelOpen: saved.panelOpen === true };
+    const toolTabs: ToolPanelTab[] = [];
+    const subagentTabs: SubagentPanelTab[] = [];
+    const seenSubagentIds = new Set<string>();
+    if (Array.isArray(saved.subagentTabs)) {
+      for (const raw of saved.subagentTabs) {
+        if (!isSubagentPanelTab(raw) || raw.cwd !== activeCwd || seenSubagentIds.has(raw.childId)) continue;
+        seenSubagentIds.add(raw.childId);
+        subagentTabs.push(raw);
+      }
+    }
+
+    let migratedLegacySubagentTabId: string | null = null;
+    let droppedLegacyActiveSubagentsTab = false;
+
+    for (const raw of saved.toolTabs) {
+      if (isToolPanelTab(raw)) {
+        toolTabs.push({
+          id: raw.id,
+          type: "tool",
+          toolId: raw.toolId,
+          cwd: raw.cwd,
+          ...(raw.label !== undefined ? { label: raw.label } : {}),
+        });
+        continue;
+      }
+      // Migrate legacy tool:subagents tabs saved by older builds.
+      if (raw && typeof raw === "object") {
+        const legacy = raw as LegacyToolPanelTab;
+        if (legacy.type === "tool" && legacy.toolId === "subagents") {
+          const childId = typeof legacy.childId === "string" && legacy.childId.trim() ? legacy.childId.trim() : null;
+          const parentId = typeof legacy.childParentId === "string" && legacy.childParentId.trim() ? legacy.childParentId.trim() : null;
+          const tabCwd = typeof legacy.cwd === "string" && legacy.cwd.trim() ? legacy.cwd : null;
+          if (childId && parentId && tabCwd === activeCwd) {
+            const migratedId = subagentTabId(childId);
+            if (!seenSubagentIds.has(childId)) {
+              seenSubagentIds.add(childId);
+              subagentTabs.push({
+                id: migratedId,
+                type: "subagent",
+                childId,
+                parentId,
+                cwd: tabCwd,
+              });
+            }
+            if (saved.activeTabId === legacy.id) {
+              migratedLegacySubagentTabId = migratedId;
+            }
+          } else if (saved.activeTabId === legacy.id) {
+            droppedLegacyActiveSubagentsTab = true;
+          }
+        }
+      }
+    }
+
+    const tabs: RightPanelTab[] = [...toolTabs, ...subagentTabs, ...fileTabs];
+    let activeTabId: string | null;
+    if (migratedLegacySubagentTabId && tabs.some((tab) => tab.id === migratedLegacySubagentTabId)) {
+      activeTabId = migratedLegacySubagentTabId;
+    } else if (droppedLegacyActiveSubagentsTab) {
+      // Empty or different-worktree legacy Subagents container returns to Home without discarding other tabs.
+      activeTabId = null;
+    } else if (typeof saved.activeTabId === "string" && saved.activeTabId.startsWith("subagent:") && !tabs.some((tab) => tab.id === saved.activeTabId)) {
+      // Filtered-out subagent tab from another worktree returns to Home without discarding other tabs.
+      activeTabId = null;
+    } else if (saved.activeTabId === null) {
+      activeTabId = null;
+    } else if (typeof saved.activeTabId === "string" && tabs.some((tab) => tab.id === saved.activeTabId)) {
+      activeTabId = saved.activeTabId;
+    } else {
+      activeTabId = tabs.length > 0 ? tabs[tabs.length - 1].id : null;
+    }
+    return { fileTabs, toolTabs, subagentTabs, activeTabId, panelOpen: saved.panelOpen === true };
   } catch {
     return null;
   }
@@ -66,7 +208,17 @@ function localizedToolTabLabel(t: ReturnType<typeof useI18n>["t"], tab: ToolPane
   return toolId === "terminal" && defaultTerminal ? `${toolLabel(t, toolId)}${defaultTerminal[1] ?? ""}` : tab.label;
 }
 
-function ToolLauncher({ disabled, onOpenTool }: { disabled: boolean; onOpenTool: (toolId: string) => void }) {
+function ToolLauncher({
+  disabled,
+  onOpenTool,
+  subagentChildren,
+  onSelectChild,
+}: {
+  disabled: boolean;
+  onOpenTool: (toolId: string) => void;
+  subagentChildren: SubagentChildItem[];
+  onSelectChild: (child: SubagentChildItem) => void;
+}) {
   const { t } = useI18n();
   return (
     <div className="right-panel-launcher">
@@ -88,6 +240,38 @@ function ToolLauncher({ disabled, onOpenTool }: { disabled: boolean; onOpenTool:
           );
         })}
       </div>
+      {subagentChildren.length > 0 && (
+        <section className="right-panel-home-children" aria-label={t("panel.subagents")}>
+          <div className="right-panel-home-children-heading">
+            <Bot size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>{t("panel.subagents")}</span>
+          </div>
+          <div className="right-panel-home-children-list">
+            {subagentChildren.map((child) => {
+              const title = sessionTitle(child.info);
+              const statusLabel = t(subagentStatusKey(child));
+              return (
+                <button
+                  key={child.childId}
+                  type="button"
+                  className="right-panel-home-child-row"
+                  onClick={() => onSelectChild(child)}
+                  title={`${title} · ${child.name} · ${statusLabel}`}
+                >
+                  <Bot size={15} strokeWidth={1.9} aria-hidden="true" className="right-panel-home-child-icon" />
+                  <span className="right-panel-home-child-title">{title}</span>
+                  <span className="right-panel-home-child-role">{child.name}</span>
+                  <span
+                    className={`right-panel-home-child-status${child.waitingForApproval ? " is-approval" : child.state === "failed" ? " is-error" : child.state === "running" || child.state === "starting" ? " is-running" : ""}`}
+                  >
+                    {statusLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -96,19 +280,32 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
   workspaceCwd,
   workspaceProjectRoot,
   sourceSessionId,
+  sourceParentId,
+  requestedChild,
+  onOpenChildWithParent,
+  onMoveChildHere,
+  onSessionNameChange,
+  renamedSession,
+  onChildAgentEnd,
   explorerRefreshKey,
+  sessionListRefreshKey,
   onAtMention,
   onPanelOpened,
 }, ref) {
   const { t } = useI18n();
   const [fileTabs, setFileTabs] = useState<FilePanelTab[]>([]);
   const [toolTabs, setToolTabs] = useState<ToolPanelTab[]>([]);
+  const [subagentTabs, setSubagentTabs] = useState<SubagentPanelTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileTreeRevealRequest, setFileTreeRevealRequest] = useState<{ path: string; id: number; isDir?: boolean } | null>(null);
   const [restoredProject, setRestoredProject] = useState<string | null>(null);
   const [panelFullscreen, setPanelFullscreen] = useState(false);
+  const [fallbackChildInfoById, setFallbackChildInfoById] = useState<Record<string, SessionInfo>>({});
+  const [fallbackState, setFallbackState] = useState<{ childId: string; loading: boolean; error: boolean } | null>(null);
+  const [fallbackRetryKey, setFallbackRetryKey] = useState(0);
+  const [nameOverridesById, setNameOverridesById] = useState<Record<string, string | undefined>>({});
   const menuRef = useRef<HTMLDivElement>(null);
   const projectRef = useRef<string | null>(null);
 
@@ -134,6 +331,7 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
     if (!workspaceCwd) {
       setFileTabs([]);
       setToolTabs([]);
+      setSubagentTabs([]);
       setActiveTabId(null);
       setPanelOpen(false);
       setPanelFullscreen(false);
@@ -147,13 +345,33 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
     if (projectRef.current === project) {
       setFileTabs((previous) => previous.map((tab) => ({ ...tab, workspaceCwd })));
       setToolTabs((previous) => previous.map((tab) => getRightPanelTool(tab.toolId)?.preserveCwdOnWorkspaceChange ? tab : { ...tab, cwd: workspaceCwd }));
+      setSubagentTabs((previous) => {
+        const next = previous.filter((tab) => tab.cwd === workspaceCwd);
+        if (next.length !== previous.length) {
+          const kept = new Set(next.map((tab) => tab.id));
+          setActiveTabId((current) => (current && current.startsWith("subagent:") && !kept.has(current) ? null : current));
+        }
+        return next;
+      });
+      setFallbackChildInfoById((previous) => {
+        let changed = false;
+        const next: Record<string, SessionInfo> = {};
+        for (const [id, info] of Object.entries(previous)) {
+          if (info.cwd === workspaceCwd) next[id] = info;
+          else changed = true;
+        }
+        return changed ? next : previous;
+      });
       setMenuOpen(false);
       setFileTreeRevealRequest(null);
       return;
     }
-    const saved = loadPanelState(project);
+    const saved = loadPanelState(project, workspaceCwd);
     setFileTabs(saved?.fileTabs ?? []);
     setToolTabs(saved?.toolTabs ?? []);
+    setSubagentTabs(saved?.subagentTabs ?? []);
+    setFallbackChildInfoById({});
+    setFallbackState(null);
     setActiveTabId(saved?.activeTabId ?? null);
     setPanelOpen(saved?.panelOpen ?? false);
     setMenuOpen(false);
@@ -166,11 +384,14 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
     const project = workspaceProjectRoot ?? workspaceCwd;
     if (!project || restoredProject !== project) return;
     try {
-      window.localStorage.setItem(`pi-right-panel:${project}`, JSON.stringify({ fileTabs, toolTabs, activeTabId, panelOpen }));
+      window.localStorage.setItem(
+        `pi-right-panel:${project}`,
+        JSON.stringify({ fileTabs, toolTabs, subagentTabs, activeTabId, panelOpen }),
+      );
     } catch {
       // Storage can be unavailable in private browsing; tabs still work for this page.
     }
-  }, [activeTabId, fileTabs, panelOpen, restoredProject, toolTabs, workspaceCwd, workspaceProjectRoot]);
+  }, [activeTabId, fileTabs, panelOpen, restoredProject, subagentTabs, toolTabs, workspaceCwd, workspaceProjectRoot]);
 
   useEffect(() => {
     const project = workspaceProjectRoot ?? workspaceCwd;
@@ -205,6 +426,11 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
   }, [onPanelOpened]);
 
   const toggleFullscreen = useCallback(() => setPanelFullscreen((current) => !current), []);
+
+  const goHome = useCallback(() => {
+    setActiveTabId(null);
+    setMenuOpen(false);
+  }, []);
 
   const openFile = useCallback((filePath: string, fileName: string, fileSourceSessionId?: string | null, cwd = workspaceCwd) => {
     if (!cwd) return;
@@ -242,30 +468,331 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
     openPanel();
   }, [openPanel, t, workspaceCwd]);
 
+  const pinChild = useCallback((childId: string, parentId: string, cwd: string, label?: string) => {
+    const id = subagentTabId(childId);
+    setSubagentTabs((previous) => {
+      const existing = previous.find((tab) => tab.id === id);
+      const nextTab: SubagentPanelTab = {
+        id,
+        type: "subagent",
+        childId,
+        parentId,
+        cwd,
+        label: label ?? existing?.label,
+      };
+      return existing
+        ? previous.map((tab) => tab.id === id ? nextTab : tab)
+        : [...previous, nextTab];
+    });
+    setActiveTabId(id);
+    setMenuOpen(false);
+    openPanel();
+  }, [openPanel]);
+
+  const consumedRequestId = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !requestedChild
+      || consumedRequestId.current === requestedChild.requestId
+      || restoredProject !== requestedChild.project
+      || workspaceCwd !== requestedChild.cwd
+    ) {
+      return;
+    }
+    consumedRequestId.current = requestedChild.requestId;
+    pinChild(requestedChild.childId, requestedChild.parentId, requestedChild.cwd, requestedChild.label);
+  }, [requestedChild, restoredProject, workspaceCwd, pinChild]);
+
+  const activeSubagentTab = useMemo(
+    () => subagentTabs.find((tab) => tab.id === activeTabId) ?? null,
+    [subagentTabs, activeTabId],
+  );
+  const activeToolTab = useMemo(
+    () => toolTabs.find((tab) => tab.id === activeTabId) ?? null,
+    [toolTabs, activeTabId],
+  );
+  const activeFileTab = useMemo(
+    () => fileTabs.find((tab) => tab.id === activeTabId) ?? null,
+    [fileTabs, activeTabId],
+  );
+  const showingHome = !activeToolTab && !activeFileTab && !activeSubagentTab;
+
+  // null means Home was selected; only navigate if the selected tab disappeared.
+  useLayoutEffect(() => {
+    if (activeTabId === null || !showingHome) return;
+    const next = fileTabs.at(-1) ?? subagentTabs.at(-1) ?? toolTabs.at(-1);
+    setActiveTabId(next?.id ?? null);
+    if (!next) {
+      setPanelOpen(false);
+      setPanelFullscreen(false);
+      setMenuOpen(false);
+    }
+  }, [activeTabId, showingHome, fileTabs, subagentTabs, toolTabs]);
+
+  // Home lists direct children of the main session's family:
+  // when main shows a parent, query that parent; when main shows a child, query its parentId.
+  const homeParentId = sourceParentId ?? sourceSessionId ?? null;
+  const homeChildrenQuery = useSubagentChildren(
+    homeParentId,
+    panelOpen && showingHome && Boolean(homeParentId),
+    sessionListRefreshKey,
+  );
+
+  // Pinned child detail queries its own parentId so switching main never replaces it.
+  const pinnedParentId = activeSubagentTab?.parentId ?? null;
+  const pinnedChildrenQuery = useSubagentChildren(
+    pinnedParentId,
+    panelOpen && Boolean(activeSubagentTab) && Boolean(pinnedParentId),
+    sessionListRefreshKey,
+  );
+
+  // Keep subagent tab labels synchronized with latest SessionInfo titles from either query.
+  const childById = useMemo(() => {
+    const map = new Map<string, SubagentChildItem>();
+    const applyOverride = (item: SubagentChildItem): SubagentChildItem => (
+      Object.prototype.hasOwnProperty.call(nameOverridesById, item.childId)
+        ? { ...item, info: { ...item.info, name: nameOverridesById[item.childId] } }
+        : item
+    );
+    for (const item of homeChildrenQuery.children) {
+      if (workspaceCwd && item.info.cwd !== workspaceCwd) continue;
+      map.set(item.childId, applyOverride(item));
+    }
+    for (const item of pinnedChildrenQuery.children) {
+      if (workspaceCwd && item.info.cwd !== workspaceCwd) continue;
+      map.set(item.childId, applyOverride(item));
+    }
+    return map;
+  }, [homeChildrenQuery.children, pinnedChildrenQuery.children, nameOverridesById, workspaceCwd]);
+
+  const homeChildren = useMemo(
+    () => homeChildrenQuery.children
+      .filter((item) => !workspaceCwd || item.info.cwd === workspaceCwd)
+      .map((item) => childById.get(item.childId) ?? item),
+    [homeChildrenQuery.children, childById, workspaceCwd],
+  );
+
+  useEffect(() => {
+    setNameOverridesById((previous) => {
+      if (Object.keys(previous).length === 0) return previous;
+      let changed = false;
+      const next = { ...previous };
+      for (const item of [...homeChildrenQuery.children, ...pinnedChildrenQuery.children]) {
+        if (Object.prototype.hasOwnProperty.call(next, item.childId) && item.info.name === next[item.childId]) {
+          delete next[item.childId];
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [homeChildrenQuery.children, pinnedChildrenQuery.children]);
+
+  useEffect(() => {
+    if (childById.size === 0) return;
+    setSubagentTabs((previous) => {
+      let changed = false;
+      const next = previous.map((tab) => {
+        const match = childById.get(tab.childId);
+        if (!match) return tab;
+        const latestLabel = sessionTitle(match.info);
+        const latestCwd = match.info.cwd || tab.cwd;
+        if (tab.label === latestLabel && tab.cwd === latestCwd) return tab;
+        changed = true;
+        return { ...tab, label: latestLabel, cwd: latestCwd };
+      });
+      return changed ? next : previous;
+    });
+  }, [childById]);
+
+  const activeSubagentChildId = activeSubagentTab?.childId ?? null;
+  const activeSubagentInList = Boolean(activeSubagentChildId && childById.has(activeSubagentChildId));
+  const activeSubagentCwdMismatch = Boolean(
+    activeSubagentTab && workspaceCwd && activeSubagentTab.cwd !== workspaceCwd,
+  );
+  const pinnedQuerySettled = !pinnedChildrenQuery.loading || pinnedChildrenQuery.loaded || pinnedChildrenQuery.error;
+
+  // Single fallback detail effect for restored tabs or orphans not present in the parent query.
+  // Depends only on stable primitives so writing fallback info or tab metadata cannot re-trigger it.
+  useEffect(() => {
+    if (!panelOpen || !activeSubagentChildId || activeSubagentInList || activeSubagentCwdMismatch) {
+      setFallbackState((current) => (current?.childId === activeSubagentChildId ? null : current));
+      return;
+    }
+    if (!pinnedQuerySettled) return;
+
+    const controller = new AbortController();
+    const targetId = activeSubagentChildId;
+    const expectedCwd = workspaceCwd;
+    setFallbackState({ childId: targetId, loading: true, error: false });
+
+    const dropInvalidTab = () => {
+      setFallbackChildInfoById((previous) => {
+        if (!(targetId in previous)) return previous;
+        const next = { ...previous };
+        delete next[targetId];
+        return next;
+      });
+      setSubagentTabs((previous) => previous.filter((tab) => tab.childId !== targetId));
+      setActiveTabId((current) => current === subagentTabId(targetId) ? null : current);
+      setFallbackState((current) => (current?.childId === targetId ? null : current));
+    };
+
+    void fetch(`/api/sessions/${encodeURIComponent(targetId)}?deferThinking=1&deferMedia=1`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (response.status === 404) {
+          dropInvalidTab();
+          return;
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = (await response.json()) as { sessionId?: string; info?: SessionInfo | null };
+        if (controller.signal.aborted) return;
+        const info = data.info;
+        if (
+          !info
+          || info.id !== targetId
+          || (data.sessionId !== undefined && data.sessionId !== targetId)
+          || !info.subagent
+          || !info.subagent.parentSessionId
+          || (expectedCwd && info.cwd !== expectedCwd)
+        ) {
+          dropInvalidTab();
+          return;
+        }
+        setFallbackChildInfoById((previous) => {
+          const existing = previous[targetId];
+          if (
+            existing
+            && existing.id === info.id
+            && existing.name === info.name
+            && existing.cwd === info.cwd
+            && existing.modified === info.modified
+            && existing.messageCount === info.messageCount
+            && existing.subagent?.parentSessionId === info.subagent?.parentSessionId
+            && existing.subagent?.name === info.subagent?.name
+          ) {
+            return previous;
+          }
+          return { ...previous, [targetId]: info };
+        });
+        const latestLabel = sessionTitle(info);
+        const realParentId = info.subagent.parentSessionId;
+        const realCwd = info.cwd;
+        setSubagentTabs((previous) => {
+          let changed = false;
+          const next = previous.map((tab) => {
+            if (tab.childId !== targetId) return tab;
+            const nextCwd = realCwd || tab.cwd;
+            if (tab.label === latestLabel && tab.parentId === realParentId && tab.cwd === nextCwd) {
+              return tab;
+            }
+            changed = true;
+            return { ...tab, label: latestLabel, parentId: realParentId, cwd: nextCwd };
+          });
+          return changed ? next : previous;
+        });
+        setFallbackState({ childId: targetId, loading: false, error: false });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setFallbackState({ childId: targetId, loading: false, error: true });
+      });
+    return () => controller.abort();
+  }, [
+    panelOpen,
+    activeSubagentChildId,
+    activeSubagentInList,
+    activeSubagentCwdMismatch,
+    pinnedQuerySettled,
+    sessionListRefreshKey,
+    workspaceCwd,
+    fallbackRetryKey,
+  ]);
+
+  // Apply immediate title updates when a child session is renamed from the sidebar or main view.
+  useEffect(() => {
+    if (!renamedSession) return;
+    const { sessionId, name } = renamedSession;
+    setNameOverridesById((previous) => ({ ...previous, [sessionId]: name }));
+    setFallbackChildInfoById((previous) => {
+      const existing = previous[sessionId];
+      if (!existing || existing.name === name) return previous;
+      return { ...previous, [sessionId]: { ...existing, name } };
+    });
+    setSubagentTabs((previous) => {
+      let changed = false;
+      const next = previous.map((tab) => {
+        if (tab.childId !== sessionId) return tab;
+        const liveInfo = childById.get(sessionId)?.info ?? fallbackChildInfoById[sessionId];
+        const nextLabel = name ?? (liveInfo ? sessionTitle({ ...liveInfo, name: undefined }) : undefined);
+        if (tab.label === nextLabel) return tab;
+        changed = true;
+        return { ...tab, label: nextLabel };
+      });
+      return changed ? next : previous;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renamedSession]);
+
+  const handleSubagentNameChange = useCallback((sessionId: string, name: string | undefined) => {
+    setNameOverridesById((previous) => ({ ...previous, [sessionId]: name }));
+    setFallbackChildInfoById((previous) => {
+      const existing = previous[sessionId];
+      if (!existing || existing.name === name) return previous;
+      return { ...previous, [sessionId]: { ...existing, name } };
+    });
+    setSubagentTabs((previous) => previous.map((tab) => {
+      if (tab.childId !== sessionId) return tab;
+      const liveInfo = childById.get(sessionId)?.info ?? fallbackChildInfoById[sessionId];
+      const nextLabel = name ?? (liveInfo ? sessionTitle({ ...liveInfo, name: undefined }) : undefined);
+      return { ...tab, label: nextLabel };
+    }));
+    onSessionNameChange?.(sessionId, name);
+  }, [childById, fallbackChildInfoById, onSessionNameChange]);
+
   const revealInFileTree = useCallback((filePath: string, isDir = false) => {
     if (!workspaceCwd) return;
     setFileTreeRevealRequest((current) => ({ path: filePath, id: (current?.id ?? 0) + 1, isDir }));
     openTool("file-tree");
   }, [openTool, workspaceCwd]);
 
-  useImperativeHandle(ref, () => ({ openFile, revealInFileTree }), [openFile, revealInFileTree]);
+  const goHomeIfShowingChild = useCallback((childId: string) => {
+    const targetTabId = subagentTabId(childId);
+    setActiveTabId((current) => current === targetTabId ? null : current);
+  }, []);
+
+  useEffect(() => {
+    if (!sourceSessionId || !sourceParentId) return;
+    if (requestedChild?.childId === sourceSessionId) return;
+    goHomeIfShowingChild(sourceSessionId);
+  }, [sourceSessionId, sourceParentId, requestedChild, restoredProject, goHomeIfShowingChild]);
+
+  const closeSubagentTab = useCallback((tabId: string) => {
+    setSubagentTabs((previous) => previous.filter((item) => item.id !== tabId));
+  }, []);
+
+  const closeChildTab = useCallback((childId: string) => {
+    closeSubagentTab(subagentTabId(childId));
+  }, [closeSubagentTab]);
+
+  useImperativeHandle(
+    ref,
+    () => ({ openFile, revealInFileTree, goHomeIfShowingChild, closeChildTab }),
+    [openFile, revealInFileTree, goHomeIfShowingChild, closeChildTab],
+  );
 
   const closeTab = useCallback((tabId: string) => {
+    if (tabId.startsWith("subagent:")) {
+      closeSubagentTab(tabId);
+      return;
+    }
+
     if (tabId.startsWith("tool:")) {
       const tab = toolTabs.find((candidate) => candidate.id === tabId);
-      const removeToolTab = () => setToolTabs((previous) => {
-        const next = previous.filter((tab) => tab.id !== tabId);
-        const remaining = [...next, ...fileTabs];
-        if (activeTabId === tabId) {
-          setActiveTabId(remaining.length > 0 ? remaining[remaining.length - 1].id : null);
-        }
-        if (remaining.length === 0) {
-          setPanelOpen(false);
-          setPanelFullscreen(false);
-          setMenuOpen(false);
-        }
-        return next;
-      });
+      const removeToolTab = () => setToolTabs((previous) => previous.filter((item) => item.id !== tabId));
       const close = tab && getRightPanelTool(tab.toolId)?.onCloseTab;
       if (tab && close) {
         void Promise.resolve(close(tab)).then((closed) => {
@@ -277,22 +804,39 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
       return;
     }
 
-    setFileTabs((previous) => {
-      const next = previous.filter((tab) => tab.id !== tabId);
-      const remaining = [...toolTabs, ...next];
-      if (activeTabId === tabId) {
-        setActiveTabId(remaining.length > 0 ? remaining[remaining.length - 1].id : null);
-      }
-      if (remaining.length === 0) {
-        setPanelOpen(false);
-        setPanelFullscreen(false);
-        setMenuOpen(false);
-      }
-      return next;
-    });
-  }, [activeTabId, fileTabs, toolTabs]);
+    setFileTabs((previous) => previous.filter((tab) => tab.id !== tabId));
+  }, [closeSubagentTab, toolTabs]);
 
-  const tabs: RightPanelTab[] = [...toolTabs, ...fileTabs];
+  const handleSelectHomeChild = useCallback((child: SubagentChildItem) => {
+    const label = sessionTitle(child.info);
+    const parentId = child.info.subagent?.parentSessionId ?? homeParentId;
+    if (!parentId) return;
+    const cwd = child.info.cwd || workspaceCwd || "";
+    const project = child.info.projectRoot ?? workspaceProjectRoot ?? cwd;
+    if (onOpenChildWithParent) {
+      onOpenChildWithParent({ childId: child.childId, parentId, cwd, project, label });
+    } else if (cwd) {
+      pinChild(child.childId, parentId, cwd, label);
+    }
+  }, [homeParentId, onOpenChildWithParent, pinChild, workspaceCwd, workspaceProjectRoot]);
+
+  const handleSelectTab = useCallback((tabId: string) => {
+    const subagent = subagentTabs.find((tab) => tab.id === tabId);
+    if (subagent && sourceSessionId === subagent.childId && onOpenChildWithParent) {
+      const project = workspaceProjectRoot ?? subagent.cwd;
+      onOpenChildWithParent({
+        childId: subagent.childId,
+        parentId: subagent.parentId,
+        cwd: subagent.cwd,
+        project,
+        label: subagent.label,
+      });
+      return;
+    }
+    setActiveTabId(tabId);
+  }, [onOpenChildWithParent, sourceSessionId, subagentTabs, workspaceProjectRoot]);
+
+  const tabs: RightPanelTab[] = [...toolTabs, ...subagentTabs, ...fileTabs];
   const tabBarTabs: Tab[] = tabs.flatMap<Tab>((tab) => {
     if (tab.type === "file") {
       return [{
@@ -302,15 +846,54 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
         sourceSessionId: tab.sourceSessionId,
       }];
     }
+    if (tab.type === "subagent") {
+      const liveChild = childById.get(tab.childId);
+      const fallback = fallbackChildInfoById[tab.childId];
+      const label = liveChild
+        ? sessionTitle(liveChild.info)
+        : fallback
+          ? sessionTitle(fallback)
+          : (tab.label || tab.childId.slice(0, 12));
+      return [{
+        id: tab.id,
+        label,
+        filePath: label,
+        icon: <Bot size={14} strokeWidth={1.9} aria-hidden="true" />,
+      }];
+    }
     const tool = getRightPanelTool(tab.toolId);
     if (!tool) return [];
     const Icon = tool.Icon;
     return [{ id: tab.id, label: localizedToolTabLabel(t, tab, tool.id), filePath: tab.cwd, icon: <Icon size={14} /> }];
   });
-  const activeToolTab = toolTabs.find((tab) => tab.id === activeTabId) ?? null;
+
   const activeTool = activeToolTab ? getRightPanelTool(activeToolTab.toolId) : null;
   const ActiveToolComponent = activeTool?.Component;
-  const activeFileTab = fileTabs.find((tab) => tab.id === activeTabId) ?? null;
+
+  const activeSubagentItem = activeSubagentTab ? (childById.get(activeSubagentTab.childId) ?? null) : null;
+  const activeSubagentFallback = activeSubagentTab ? (fallbackChildInfoById[activeSubagentTab.childId] ?? null) : null;
+  const activeSubagentFallbackState = activeSubagentTab && fallbackState?.childId === activeSubagentTab.childId
+    ? fallbackState
+    : null;
+  const activeSubagentLoading = Boolean(
+    activeSubagentTab
+    && !activeSubagentItem
+    && !activeSubagentFallback
+    && (pinnedChildrenQuery.loading || activeSubagentFallbackState?.loading),
+  );
+  const activeSubagentLoadError = Boolean(
+    activeSubagentTab
+    && !activeSubagentItem
+    && !activeSubagentFallback
+    && (activeSubagentFallbackState?.error || (pinnedChildrenQuery.error && !activeSubagentFallbackState?.loading)),
+  );
+  const handleRetrySubagentLoad = useCallback(() => {
+    pinnedChildrenQuery.refresh();
+    setFallbackRetryKey((key) => key + 1);
+  }, [pinnedChildrenQuery]);
+  const activeSubagentSameAsMain = Boolean(
+    activeSubagentTab && sourceSessionId && activeSubagentTab.childId === sourceSessionId,
+  );
 
   return (
     <>
@@ -323,13 +906,23 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
             <button type="button" className="right-panel-action" onClick={() => { setPanelFullscreen(false); setPanelOpen(false); setMenuOpen(false); }} title={t("panel.close")} aria-label={t("panel.close")}>
               <PanelIcon size={16} />
             </button>
+            <button
+              type="button"
+              className={`right-panel-action${showingHome ? " is-active" : ""}`}
+              onClick={goHome}
+              title={t("panel.home")}
+              aria-label={t("panel.home")}
+              aria-pressed={showingHome}
+            >
+              <Home size={16} aria-hidden="true" />
+            </button>
           </div>
           <div className="right-panel-toolbar-tabs">
             {tabBarTabs.length > 0 && (
               <TabBar
                 tabs={tabBarTabs}
                 activeTabId={activeTabId ?? ""}
-                onSelectTab={setActiveTabId}
+                onSelectTab={handleSelectTab}
                 onCloseTab={closeTab}
               />
             )}
@@ -358,7 +951,23 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
         </div>
 
         <div className="right-panel-content">
-          {activeToolTab && ActiveToolComponent ? (
+          {!panelOpen && activeSubagentTab ? null : activeSubagentTab ? (
+            <SubagentDetailView
+              childId={activeSubagentTab.childId}
+              parentId={activeSubagentTab.parentId}
+              child={activeSubagentItem}
+              fallbackInfo={activeSubagentFallback}
+              loading={activeSubagentLoading}
+              loadError={activeSubagentLoadError}
+              onRetryLoad={handleRetrySubagentLoad}
+              isSameAsMain={activeSubagentSameAsMain}
+              onBackHome={goHome}
+              onMoveChildHere={onMoveChildHere}
+              onOpenFile={(filePath, fileName) => openFile(filePath, fileName, activeSubagentTab.childId, activeSubagentTab.cwd)}
+              onSessionNameChange={handleSubagentNameChange}
+              onAgentEnd={onChildAgentEnd}
+            />
+          ) : activeToolTab && ActiveToolComponent ? (
             <div className="right-panel-tool-content">
               <ActiveToolComponent
                 tabId={activeToolTab.id}
@@ -376,7 +985,12 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
           ) : activeFileTab ? (
             <FileTab tab={activeFileTab} onOpenFile={openFile} />
           ) : (
-            <ToolLauncher disabled={!workspaceCwd} onOpenTool={openTool} />
+            <ToolLauncher
+              disabled={!workspaceCwd}
+              onOpenTool={openTool}
+              subagentChildren={homeChildren}
+              onSelectChild={handleSelectHomeChild}
+            />
           )}
         </div>
       </div>

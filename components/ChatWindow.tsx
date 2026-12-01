@@ -34,6 +34,7 @@ export interface CompactionControls {
 }
 
 interface Props {
+  embedded?: boolean;
   session: SessionInfo | null;
   initialSessionData?: SessionData | null;
   newSessionCwd: string | null;
@@ -164,7 +165,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, expanded, onToggle, 
   );
 }
 
-export function ChatWindow({ session, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
+export function ChatWindow({ embedded=false, session, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
   const [expandedProcessGroups, setExpandedProcessGroups] = useState<Set<string>>(() => new Set());
   const toggleProcessGroup = useCallback((key: string) => {
     setExpandedProcessGroups((previous) => {
@@ -216,7 +217,7 @@ export function ChatWindow({ session, initialSessionData, newSessionCwd, newSess
     handleBuiltinSlashCommand,
     handleThinkingLevelChange, loadSlashCommands, loadSlashArgumentCompletions, prewarmForInput,
   } = useAgentSession({
-    session, initialSessionData, newSessionCwd, onAgentEnd: wrappedOnAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked,
+    embedded, session, initialSessionData, newSessionCwd, onAgentEnd: wrappedOnAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked,
     modelsRefreshKey, packsRefreshKey, onPacksChanged, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsPanelOpen,
   });
 
@@ -331,11 +332,11 @@ export function ChatWindow({ session, initialSessionData, newSessionCwd, newSess
       missingCwd={missingCwd}
       onAbort={handleAbort}
       onInputActivity={prewarmForInput}
-      onSteer={agentRunning ? handleSteer : undefined}
+      onSteer={agentRunning && !session?.subagent ? handleSteer : undefined}
       onFollowUp={agentRunning ? handleFollowUp : undefined}
-      onToggleQueuedMessage={agentRunning ? handleToggleQueuedMessage : undefined}
+      onToggleQueuedMessage={agentRunning && !session?.subagent ? handleToggleQueuedMessage : undefined}
       onPromptWithStreamingBehavior={agentRunning ? handlePromptWithStreamingBehavior : undefined}
-      enterBehavior={enterBehavior}
+      enterBehavior={session?.subagent ? "followUp" : enterBehavior}
       isStreaming={agentRunning}
       isInputSending={inputSending}
       isModelSelectionPending={modelSelectionPending}
@@ -345,7 +346,7 @@ export function ChatWindow({ session, initialSessionData, newSessionCwd, newSess
       isAutoModelSelection={isAutoModelSelection}
       modelNames={modelNames}
       modelList={modelList}
-      onModelChange={handleModelChange}
+      onModelChange={session?.subagent ? undefined : handleModelChange}
       onRefreshModels={refreshOpenRouterModels}
       openRouterCatalog={openRouterCatalog}
       modelCatalogError={modelCatalogError}
@@ -355,19 +356,19 @@ export function ChatWindow({ session, initialSessionData, newSessionCwd, newSess
       isCompacting={isCompacting}
       compactResult={compactResult}
       thinkingLevel={thinkingLevel}
-      onThinkingLevelChange={session || isNew ? handleThinkingLevelChange : undefined}
+      onThinkingLevelChange={!session?.subagent && (session || isNew) ? handleThinkingLevelChange : undefined}
       availableThinkingLevels={availableThinkingLevels}
       thinkingLevelMap={currentThinkingLevelMap}
       retryInfo={retryInfo}
       errorNotice={latestErrorNotice}
       onDismissError={latestErrorNotice ? () => dismissNotice(latestErrorNotice.id) : undefined}
       queuedMessages={queuedMessages}
-      onRecallQueue={handleRecallQueue}
+      onRecallQueue={session?.subagent ? undefined : handleRecallQueue}
       slashCommands={slashCommands}
       slashCommandsLoading={slashCommandsLoading}
       onLoadSlashCommands={loadSlashCommands}
       onLoadSlashArgumentCompletions={loadSlashArgumentCompletions}
-      onBuiltinCommand={handleBuiltinSlashCommand}
+      onBuiltinCommand={session?.subagent ? undefined : handleBuiltinSlashCommand}
       soundEnabled={soundEnabled}
       onSoundToggle={onSoundToggle}
       onAudioUnlock={unlockAudio}
@@ -509,7 +510,7 @@ export function ChatWindow({ session, initialSessionData, newSessionCwd, newSess
                     entryId={entryIds[idx]}
                     onFork={!isNew && options.allowFork ? handleFork : undefined}
                     forking={forkingEntryId === entryIds[idx]}
-                    onNavigate={agentRunning || inputSending || isCompacting ? undefined : handleNavigate}
+                    onNavigate={session?.subagent || agentRunning || inputSending || isCompacting ? undefined : handleNavigate}
                     showTimestamp={showTimestamp}
                     showTps={showTps}
                     showTurnTps={showTurnTps}

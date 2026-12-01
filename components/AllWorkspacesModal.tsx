@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionInfo } from "@/lib/types";
 import { formatRelativeTime, sessionTitle } from "@/lib/session-display";
-import { Archive, Check, ChevronRight, Copy, Folder, RotateCcw, Search, Tag } from "lucide-react";
+import { Archive, Bot, Check, ChevronRight, Copy, Folder, RotateCcw, Search, Tag } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { copyText } from "@/lib/clipboard";
 import { groupWorkspaces, matchingWorkspaceSessions, type WorkspaceEntry, type WorkspacePatch } from "@/lib/workspace-registry";
@@ -28,7 +28,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-function WorkspaceRow({ entry, showTag, query, sessions, draftSessionIds, workspaceDraftUpdates, onSelect, onSelectSession, onTag, onUpdate }: Pick<Props, "onSelect" | "onSelectSession" | "onTag" | "onUpdate" | "draftSessionIds" | "workspaceDraftUpdates"> & { entry: WorkspaceEntry; showTag: boolean; query: string; sessions: SessionInfo[] }) {
+function WorkspaceRow({ entry, showTag, query, sessions, draftSessionIds, workspaceDraftUpdates, onSelect, onSelectSession, onBeginNavigate, isCurrentNavigate, onTag, onUpdate }: Pick<Props, "onSelect" | "onSelectSession" | "onTag" | "onUpdate" | "draftSessionIds" | "workspaceDraftUpdates"> & { entry: WorkspaceEntry; showTag: boolean; query: string; sessions: SessionInfo[]; onBeginNavigate: () => number; isCurrentNavigate: (seq: number) => boolean }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,13 +52,22 @@ function WorkspaceRow({ entry, showTag, query, sessions, draftSessionIds, worksp
   };
   const openSession = async (session: SessionInfo) => {
     if (busy) return;
+    const seq = onBeginNavigate();
+    if (!entry.removed) {
+      onSelectSession(session);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       if (entry.removed) await onUpdate({ path: entry.path, removed: false });
+      if (!isCurrentNavigate(seq)) return;
       onSelectSession(session);
-    } catch (error) { setError(String(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      if (isCurrentNavigate(seq)) setError(String(error));
+    } finally {
+      setBusy(false);
+    }
   };
   return <div className={`workspace-row-container${entry.removed ? " is-archived" : ""}`}>
     <div className="workspace-modal-row" onClick={(event) => {
@@ -87,8 +96,9 @@ function WorkspaceRow({ entry, showTag, query, sessions, draftSessionIds, worksp
     </div>
     {sessions.map((session) => <button key={session.id} type="button" className="workspace-session-result"
       disabled={busy} onClick={() => void openSession(session)} title={sessionTitle(session)}>
+      {session.subagent && <Bot size={13} strokeWidth={2} aria-hidden="true" className="workspace-session-subagent-icon" />}
       <span className="workspace-session-title"><HighlightMatch text={sessionTitle(session)} query={query} /></span>
-      <span className="workspace-session-meta"><span title={session.modified}>{formatRelativeTime(session.modified)}</span><span>{session.messageCount} msgs</span>{draftSessionIds.has(session.id) && <DraftIndicator />}</span>
+      <span className="workspace-session-meta">{session.subagent && <span className="sidebar-subagent-role" title={session.subagent.name}>{session.subagent.name}</span>}<span title={session.modified}>{formatRelativeTime(session.modified)}</span><span>{session.messageCount} msgs</span>{draftSessionIds.has(session.id) && <DraftIndicator />}</span>
     </button>)}
     {error && <div role="alert" className="workspace-error">{error}</div>}
   </div>;
@@ -111,6 +121,10 @@ export function AllWorkspacesModal({ entries, sessions, draftSessionIds, workspa
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"status" | "tag">("status");
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const navigateSeqRef = useRef(0);
+  useEffect(() => () => { navigateSeqRef.current++; }, []);
+  const beginNavigate = () => ++navigateSeqRef.current;
+  const isCurrentNavigate = (seq: number) => navigateSeqRef.current === seq;
   const search = useSessionSearch(sessions, query);
   const matchingSessions = useMemo(() => {
     const ids = new Set(search.matches.map((session) => session.id));
@@ -147,7 +161,8 @@ export function AllWorkspacesModal({ entries, sessions, draftSessionIds, workspa
           <WorkspaceRow key={entry.path} entry={entry} showTag={mode === "status"} query={search.phrase}
             sessions={matchingSessions.get(entry.path) ?? []} onTag={onTag} onUpdate={onUpdate}
             draftSessionIds={draftSessionIds} workspaceDraftUpdates={workspaceDraftUpdates}
-            onSelect={(path) => { onSelect(path); onClose(); }}
+            onBeginNavigate={beginNavigate} isCurrentNavigate={isCurrentNavigate}
+            onSelect={(path) => { beginNavigate(); onSelect(path); onClose(); }}
             onSelectSession={(session) => { onSelectSession(session); onClose(); }} />)}
       </section>)}
     </div>

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, Eye, FileText, Gauge, History, Info, Layers2, Menu, Moon, PanelLeftClose, RotateCcw, Square, Sun } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { sessionTitle } from "@/lib/session-display";
 import { SessionSidebar } from "./SessionSidebar";
 import { ChatWindow, type CompactionControls } from "./ChatWindow";
 import { SettingsModal } from "./SettingsModal";
@@ -13,7 +14,7 @@ import { ToolsConfig } from "./McpConfig";
 import { SkillPacksModal } from "./SkillPacksModal";
 import { PluginsConfig } from "./PluginsConfig";
 import { BranchNavigator } from "./BranchNavigator";
-import { RightPanel } from "./right-panel/RightPanel";
+import { RightPanel, type ChildOpenRequest } from "./right-panel/RightPanel";
 import type { RightPanelHandle } from "./right-panel/types";
 import { useTheme } from "@/hooks/useTheme";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -183,6 +184,7 @@ export function AppShell() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [recentUserMessageWorkspaces, setRecentUserMessageWorkspaces] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [sessionKey, setSessionKey] = useState(0);
+  const [childTitleUpdate, setChildTitleUpdate] = useState<{ sessionId: string; name: string | undefined; seq: number } | null>(null);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const showTps = preferences["tps-enabled"];
@@ -228,6 +230,33 @@ export function AppShell() {
     setMobileSidebarReady(true);
   }, []);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
+  const [childOpen, setChildOpen] = useState<ChildOpenRequest>();
+  const childNavSeqRef = useRef(0);
+  const [childDisplay, setChildDisplay] = useState({ showInList: true, listLayout: "branch" as "branch" | "flat", openTarget: "main" as "main" | "right" });
+  useEffect(() => {
+    let revision = 0, disposed = false;
+    function apply(c: typeof childDisplay) {
+      setChildDisplay({ showInList: c.showInList, listLayout: c.listLayout, openTarget: c.openTarget });
+    }
+    async function load() {
+      const n = ++revision;
+      try {
+        const r = await fetch("/api/subagents/config", { cache: "no-store" });
+        if (!r.ok) return;
+        const { config } = await r.json();
+        if (!disposed && n === revision) apply(config);
+      } catch { /* Keep last known list preference. */ }
+    }
+    const saved = (e: Event) => { revision++; apply((e as CustomEvent).detail.config); };
+    void load();
+    window.addEventListener("focus", load);
+    window.addEventListener("pivot-subagents-config", saved);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", load);
+      window.removeEventListener("pivot-subagents-config", saved);
+    };
+  }, []);
   const rightPanelRef = useRef<RightPanelHandle | null>(null);
   const topBarRef = useRef<HTMLDivElement>(null);
 
@@ -352,13 +381,16 @@ export function AppShell() {
   const [urlSessionId] = useState<string | null>(() => searchParams.get("session"));
   const [initialNewSessionCwd, setInitialNewSessionCwd] = useState<string | null>(null);
   const [sessionRestoreReady, setSessionRestoreReady] = useState(false);
-  const [restoreTarget, setRestoreTarget] = useState<{ id: string; failed: boolean } | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<{ id: string; failed: boolean; kind?: "initial" | "parent"; missing?: boolean } | null>(null);
   const [initialSessionData, setInitialSessionData] = useState<SessionData | null>(null);
   // True once the initial URL or remembered chat has been resolved or superseded.
   const [initialSessionRestored, setInitialSessionRestored] = useState(false);
   const restoreAbortRef = useRef<AbortController | null>(null);
+  const restoreSeqRef = useRef(0);
   const cancelInitialRestore = useCallback(() => {
+    restoreSeqRef.current++;
     restoreAbortRef.current?.abort();
+    restoreAbortRef.current = null;
     setRestoreTarget(null);
     setInitialSessionData(null);
     setInitialSessionRestored(true);
@@ -368,7 +400,7 @@ export function AppShell() {
   const [activeProjectRoot, setActiveProjectRoot] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!sessionRestoreReady || !initialSessionRestored) return;
+    if (!sessionRestoreReady || !initialSessionRestored || restoreTarget) return;
     if (selectedSession) saveLastChat(
       { kind: "session", sessionId: selectedSession.id }, selectedSession.projectRoot ?? selectedSession.cwd,
     );
@@ -376,7 +408,7 @@ export function AppShell() {
       const cwd = newSessionCwd ?? activeCwd;
       if (cwd) saveLastChat({ kind: "new", cwd }, activeProjectRoot ?? cwd);
     }
-  }, [sessionRestoreReady, initialSessionRestored, selectedSession, newSessionCwd, activeCwd, activeProjectRoot]);
+  }, [sessionRestoreReady, initialSessionRestored, restoreTarget, selectedSession, newSessionCwd, activeCwd, activeProjectRoot]);
   const rightPanelCwd = activeCwd ?? selectedSession?.cwd ?? newSessionCwd ?? null;
   const rightPanelProjectRoot = activeProjectRoot ?? selectedSession?.projectRoot ?? rightPanelCwd;
 
@@ -389,6 +421,12 @@ export function AppShell() {
   const handleCwdChange = useCallback((cwd: string | null, projectRoot?: string | null) => {
     // The sidebar can report the restored cwd before it has project metadata.
     if (cwd && selectedSession?.cwd === cwd) return;
+    // Do not cancel an in-flight parent-session restore triggered by opening a child
+    // in the right panel when the sidebar echoes the same cwd back.
+    if (cwd && restoreTarget?.kind === "parent" && activeCwd === cwd) return;
+    // When clicking a child in right-panel mode whose parent is already active in main,
+    // the sidebar can still emit the child's cwd; keep the pinned child's cwd without cancelling restore.
+    if (cwd && childOpen && childOpen.cwd === cwd && selectedSession?.id === childOpen.parentId) return;
     setActiveCwd(cwd);
     setActiveProjectRoot((current) => cwd
       ? (selectedSession === null && newSessionCwd === cwd ? current ?? projectRoot ?? cwd : projectRoot ?? cwd)
@@ -422,7 +460,7 @@ export function AppShell() {
     setCompactionState(EMPTY_COMPACTION_STATE);
     setActiveTopPanel(null);
     replaceSessionUrl(null);
-  }, [cancelInitialRestore, newSessionCwd, selectedSession]);
+  }, [activeCwd, cancelInitialRestore, childOpen, newSessionCwd, restoreTarget?.kind, selectedSession]);
 
   // A worktree is a distinct checkout. Do not keep the old AgentSession open:
   // it owns its original cwd even when both worktrees share a git project.
@@ -445,6 +483,11 @@ export function AppShell() {
 
   const handleSelectSession = useCallback((session: SessionInfo, initialData?: SessionData) => {
     cancelInitialRestore();
+    if (session.subagent) {
+      // Never show the same child simultaneously in main and right panel, so approval UI appears only once.
+      setChildOpen((current) => current?.childId === session.id ? undefined : current);
+      rightPanelRef.current?.goHomeIfShowingChild(session.id);
+    }
     if (initialData) setInitialSessionData(initialData);
     setActiveCwd(session.cwd);
     setNewSessionCwd(null);
@@ -458,15 +501,42 @@ export function AppShell() {
     replaceSessionUrl(session.id);
   }, [cancelInitialRestore]);
 
-  const restoreSession = useCallback(async (id: string) => {
+  useEffect(() => {
+    if (selectedSession?.subagent) {
+      rightPanelRef.current?.goHomeIfShowingChild(selectedSession.id);
+    }
+  }, [selectedSession?.id, selectedSession?.subagent]);
+
+  const restoreSession = useCallback(async (id: string, kind: "initial" | "parent" = "initial") => {
+    const seq = ++restoreSeqRef.current;
     restoreAbortRef.current?.abort();
     const controller = new AbortController();
     restoreAbortRef.current = controller;
-    setRestoreTarget({ id, failed: false });
+    if (kind === "parent") {
+      // Clear any unrelated session in main while the target parent is loading so
+      // a missing or slow parent never leaves another family's session as fake parent.
+      setSelectedSession(null);
+      setNewSessionCwd(null);
+      setInitialSessionData(null);
+      setBranchTree([]);
+      setBranchActiveLeafId(null);
+      setSystemPrompt(null);
+      setExtensionStatuses([]);
+      compactControlsRef.current = null;
+      setCompactionState(EMPTY_COMPACTION_STATE);
+      setActiveTopPanel(null);
+      replaceSessionUrl(null);
+    }
+    setRestoreTarget({ id, failed: false, kind });
     try {
       const response = await fetch(sessionDetailUrl(id, true), { signal: controller.signal, cache: "no-store" });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || seq !== restoreSeqRef.current) return;
       if (response.status === 404) {
+        if (kind === "parent") {
+          setRestoreTarget({ id, failed: true, kind: "parent", missing: true });
+          setInitialSessionRestored(true);
+          return;
+        }
         forgetLastSessionId(id);
         replaceSessionUrl(null);
         setRestoreTarget(null);
@@ -475,15 +545,39 @@ export function AppShell() {
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json() as SessionData;
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || seq !== restoreSeqRef.current) return;
       if (!data.info || data.sessionId !== id || data.info.id !== id) throw new Error("Invalid session response");
       handleSelectSession(data.info, data);
     } catch {
-      if (!controller.signal.aborted) setRestoreTarget({ id, failed: true });
+      if (!controller.signal.aborted && seq === restoreSeqRef.current) {
+        setRestoreTarget({ id, failed: true, kind });
+      }
     } finally {
       if (restoreAbortRef.current === controller) restoreAbortRef.current = null;
     }
   }, [handleSelectSession]);
+
+  // Unified open request for child-in-right-panel navigation (from sidebar when openTarget="right",
+  // or unconditionally from right-panel Home): pins the child in the right panel and restores
+  // its exact parent in main (reusing main when that parent is already selected).
+  const openChildInRightPanel = useCallback((target: { childId: string; parentId: string; cwd: string; project: string; label?: string }) => {
+    const requestId = ++childNavSeqRef.current;
+    setActiveCwd(target.cwd);
+    setActiveProjectRoot(target.project);
+    setChildOpen({
+      requestId,
+      childId: target.childId,
+      parentId: target.parentId,
+      cwd: target.cwd,
+      project: target.project,
+      label: target.label,
+    });
+    if (selectedSession?.id === target.parentId) {
+      cancelInitialRestore();
+      return;
+    }
+    void restoreSession(target.parentId, "parent");
+  }, [cancelInitialRestore, restoreSession, selectedSession?.id]);
 
   // Start the detail request before mounting the sidebar and starting its list refresh.
   useEffect(() => {
@@ -533,6 +627,7 @@ export function AppShell() {
       if (!prev || prev.id !== sessionId || prev.name === name) return prev;
       return { ...prev, name };
     });
+    setChildTitleUpdate((prev) => ({ sessionId, name, seq: (prev?.seq ?? 0) + 1 }));
     setRefreshKey((k) => k + 1);
   }, []);
 
@@ -573,6 +668,7 @@ export function AppShell() {
   const handleSessionDeleted = useCallback((sessionId: string) => {
     forgetLastSessionId(sessionId);
     setRefreshKey((k) => k + 1);
+    rightPanelRef.current?.closeChildTab(sessionId);
     if (selectedSession?.id === sessionId) {
       const cwd = selectedSession.cwd;
       setSelectedSession(null);
@@ -611,7 +707,8 @@ export function AppShell() {
   }, [selectedSession]);
 
   // Show chat area if a session is selected, or if we have a cwd to start a new session in
-  const effectiveNewSessionCwd = newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null);
+  // (never fall back to a new-chat composer while restoring a specific session or when a parent is unavailable).
+  const effectiveNewSessionCwd = restoreTarget ? null : (newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null));
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
   const compactButtonDisabled = !selectedSession || (compactionState.isStreaming && !compactionState.isCompacting);
   const compactButtonTitle = !selectedSession
@@ -634,6 +731,19 @@ export function AppShell() {
       {sessionRestoreReady && <SessionSidebar
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
+        childLayout={childDisplay.listLayout}
+        showChildren={childDisplay.showInList}
+        onChildListClick={childDisplay.openTarget === "right" ? (s) => {
+          const parentId = s.subagent!.parentSessionId;
+          const project = s.projectRoot ?? s.cwd;
+          openChildInRightPanel({
+            childId: s.id,
+            parentId,
+            cwd: s.cwd,
+            project,
+            label: sessionTitle(s),
+          });
+        } : undefined}
         onSessionRenamed={handleSessionNameChange}
         onNewSession={handleNewSession}
         restoringInitialSession={restoreTarget !== null}
@@ -1356,9 +1466,11 @@ export function AppShell() {
           ) : restoreTarget ? (
             <div className="workspace-placeholder">
               {restoreTarget.failed ? (
-                <div role="alert">
-                  <p>{t("app.restoreSessionFailed")}</p>
-                  <button type="button" className="btn btn-ghost" onClick={() => void restoreSession(restoreTarget.id)}>{t("app.retryRestoreSession")}</button>
+                <div role="alert" className="workspace-restore-error">
+                  <p>{restoreTarget.kind === "parent" && restoreTarget.missing ? t("app.parentSessionUnavailable") : t("app.restoreSessionFailed")}</p>
+                  {!(restoreTarget.kind === "parent" && restoreTarget.missing) && (
+                    <button type="button" className="btn btn-ghost" onClick={() => void restoreSession(restoreTarget.id, restoreTarget.kind ?? "initial")}>{t("app.retryRestoreSession")}</button>
+                  )}
                 </div>
               ) : <span role="status">{t("general.loading")}</span>}
             </div>
@@ -1378,10 +1490,18 @@ export function AppShell() {
 
       <RightPanel
         ref={rightPanelRef}
+        requestedChild={childOpen}
+        sourceParentId={selectedSession?.subagent?.parentSessionId}
+        onOpenChildWithParent={openChildInRightPanel}
+        onMoveChildHere={(id) => void restoreSession(id, "parent")}
+        onSessionNameChange={handleSessionNameChange}
+        renamedSession={childTitleUpdate}
+        onChildAgentEnd={() => setRefreshKey((k) => k + 1)}
         workspaceCwd={rightPanelCwd}
         workspaceProjectRoot={rightPanelProjectRoot}
         sourceSessionId={selectedSession?.id ?? null}
         explorerRefreshKey={explorerRefreshKey}
+        sessionListRefreshKey={refreshKey}
         onAtMention={handleAtMention}
         onPanelOpened={() => {
           if (isMobile) setSidebarOpen(false);

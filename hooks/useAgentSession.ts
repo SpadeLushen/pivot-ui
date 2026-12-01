@@ -159,6 +159,7 @@ export type BuiltinSlashCommandResult =
   | { handled: true; message?: string; error?: string; action?: "openSessionStats" };
 
 export interface UseAgentSessionOptions {
+  embedded?:boolean;
   session: SessionInfo | null;
   initialSessionData?: SessionData | null;
   newSessionCwd: string | null;
@@ -475,13 +476,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const extensionTitleRef = useRef<string | null>(null);
   const fastModeTitleSuffixRef = useRef<string | null>(null);
   const applyDocumentTitle = useCallback(() => {
+    if(opts.embedded)return;
     const base = extensionTitleRef.current ?? baseDocumentTitleRef.current;
     const suffix = fastModeTitleSuffixRef.current;
     const status = titleStatusRef.current;
     const prefix = status === "ongoing" ? "[Ongoing] " : status === "done" ? "[Done] " : "";
     document.title = prefix + (suffix ? `${base} ${suffix}` : base);
     syncApplicationTitle();
-  }, []);
+  }, [opts.embedded]);
   useEffect(() => {
     const updateTitle = () => {
       const isAway = document.visibilityState === "hidden" || !document.hasFocus();
@@ -500,9 +502,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [agentRunning, session?.id, applyDocumentTitle]);
 
   useEffect(() => () => {
+    if(opts.embedded)return;
     document.title = "Pivot UI";
     syncApplicationTitle();
-  }, []);
+  }, [opts.embedded]);
   const queueToggleInFlightRef = useRef(false);
   const agentRunRef = useRef(new AgentRunState());
   const inputPending = inputSending || (agentRunRef.current.running && !agentRunning);
