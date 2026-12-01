@@ -90,6 +90,7 @@ interface ResourceLoaderLike {
 }
 
 interface ExtensionRunnerLike {
+  createToolContext?: AgentSession["extensionRunner"]["createToolContext"];
   emit?(event: { type: "session_shutdown"; reason: "quit" }): Promise<unknown>;
   getRegisteredCommands(): Array<{
     invocationName: string;
@@ -169,6 +170,7 @@ export interface AgentSessionLike {
     images?: Array<{ type: "image"; data: string; mimeType: string }>;
     streamingBehavior?: "steer" | "followUp";
     source?: "interactive" | "rpc";
+    expandPromptTemplates?: boolean;
     preflightResult?: (disposition: InputDisposition) => void;
   }): Promise<void>;
   abort(): Promise<void>;

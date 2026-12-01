@@ -144,9 +144,10 @@ export function startSessionIndexRebuild(): SessionIndexStatus {
   return status;
 }
 
-export function invalidateSessionListCache(): void {
+export function invalidateSessionListCache(notify=false): void {
   globalThis.__piSessionListGeneration = (globalThis.__piSessionListGeneration ?? 0) + 1;
   globalThis.__piSessionListCache = undefined;
+  if(notify)for(const listener of indexGlobals.__pivotSessionIndexListeners??[])listener();
 }
 
 function getPathCache(): Map<string, string> {

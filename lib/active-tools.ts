@@ -3,6 +3,8 @@ import { readWorkspaceTools } from "./workspace-tools";
 import { applyToolExposure, isMcpTool } from "./session-tool-policy";
 import { recordAppliedToolRules, recordToolRuleFailure } from "./tool-application";
 
+import { readConfig } from "./subagents/config";
+
 /** Available tools by default, with explicit workspace enablement/exposure overrides. */
 export function activateAllSessionTools(session: AgentSessionLike): void {
   try { applySessionTools(session); }
@@ -12,8 +14,11 @@ function applySessionTools(session: AgentSessionLike): void {
   const { rules, revision } = readWorkspaceTools(session.sessionManager.getCwd(), session.settingsManager.isProjectTrusted());
   const active = new Set(session.getActiveToolNames());
   let exposureChanged = false;
+  let nativeEnabled=false;
+  try { nativeEnabled=readConfig().config.enabled; } catch { /* Malformed role config must not break normal chat. */ }
   const names = session.getAllTools().filter((tool) => {
-    const rule = isMcpTool(tool) ? undefined : rules[tool.name];
+    const nativeManager = tool.sourceInfo.source === "sdk" && tool.name.startsWith("subagent_") && tool.name !== "subagent_inbox";
+    const rule = nativeManager && !nativeEnabled ? { enabled:false } : isMcpTool(tool) ? undefined : rules[tool.name];
     const effective = isMcpTool(tool) ? { exposure: tool.exposure ?? "direct", changed: false } : applyToolExposure(session, tool, rule);
     exposureChanged ||= effective.changed;
     if (effective.exposure === "hidden") return false;

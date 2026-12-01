@@ -1,6 +1,7 @@
 import { MissingWorkingDirectoryError } from "@/lib/missing-working-directory";
 import { resolveSessionPath } from "@/lib/session-reader";
-import { clearRpcSessionError, getRpcSession } from "@/lib/rpc-manager";
+import { childIdentity } from "@/lib/subagents/identity";
+import { clearRpcSessionError, getRpcSession, subscribeRunningSessions } from "@/lib/rpc-manager";
 import { startRequestRpcSession } from "@/lib/request-rpc-session";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
@@ -16,14 +17,17 @@ export async function GET(
 
   // Fast path: already-running session
   let session = getRpcSession(id);
+  let child=!!session?.child;
   if (!session || !session.isAlive()) {
     const filePath = await resolveSessionPath(id);
     if (!filePath) {
       return new Response("Session not found", { status: 404 });
     }
-    const cwd = SessionManager.open(filePath).getHeader()?.cwd ?? process.cwd();
+    const reader=SessionManager.open(filePath);
+    child=!!childIdentity(reader.getEntries()[0],id);
+    const cwd = reader.getHeader()?.cwd ?? process.cwd();
     try {
-      ({ session } = await startRequestRpcSession(id, filePath, cwd));
+      if(!child) ({ session } = await startRequestRpcSession(id, filePath, cwd));
     } catch (error) {
       // EventSource hides HTTP error bodies. Deliver the startup rejection to the pending send.
       if (MissingWorkingDirectoryError.matches(error)) {
@@ -49,9 +53,18 @@ export async function GET(
       // Send initial connected event
       encode({ type: "connected", sessionId: id });
 
-      const unsubscribe = session.onEvent((event) => {
-        encode(event);
-      });
+      let attached:typeof session;
+      let unsubscribe:(()=>void)|undefined;
+      const attach=()=>{
+        const current=getRpcSession(id);
+        if(current===attached)return;
+        unsubscribe?.();attached=current;
+        unsubscribe=current?.isAlive()?current.onEvent(encode):undefined;
+      };
+      // Reading a child history does not load its model/extensions. Follow the
+      // existing registry even when its next round starts from the parent.
+      const unwatch=child?subscribeRunningSessions(attach):undefined;
+      attach();
 
       // Heartbeat every 30s to prevent server/proxy timeout (Next.js default ~120-150s)
       const heartbeat = setInterval(() => {
@@ -65,7 +78,7 @@ export async function GET(
       // Cleanup when client disconnects
       const cleanup = () => {
         clearInterval(heartbeat);
-        unsubscribe();
+        unwatch?.();unsubscribe?.();
         controller.close();
       };
 

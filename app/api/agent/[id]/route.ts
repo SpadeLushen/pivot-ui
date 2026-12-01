@@ -20,9 +20,12 @@ export async function POST(
     const existing = getRpcSession(id);
     if (existing?.isAlive()) {
       const result = await existing.send(body);
-      return NextResponse.json({ success: true, data: await recordSentThinkingPreference(body, result) });
+      return NextResponse.json({ success: true, data: existing.child?result:await recordSentThinkingPreference(body, result) });
     }
 
+    if (body.type === "extension_ui_response" || body.type === "extension_ui_input") {
+      return NextResponse.json({ error:"Interaction has expired" },{status:409});
+    }
     // Argument suggestions use the runtime already loaded by get_commands.
     // Never start an expired session just for a delayed completion request.
     if (body.type === "get_command_completions") {
@@ -43,7 +46,7 @@ export async function POST(
     const { session } = await startRequestRpcSession(id, filePath, cwd, undefined, undefined, requestedModel);
     const result = await session.send(body);
 
-    return NextResponse.json({ success: true, data: await recordSentThinkingPreference(body, result) });
+    return NextResponse.json({ success: true, data: session.child?result:await recordSentThinkingPreference(body, result) });
   } catch (error) {
     if (MissingWorkingDirectoryError.matches(error)) {
       return NextResponse.json({ code: MissingWorkingDirectoryError.code, error: String(error) }, { status: 409 });

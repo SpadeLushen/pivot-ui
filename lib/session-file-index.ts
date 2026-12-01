@@ -12,7 +12,8 @@ export type SessionSummary = Omit<SessionInfo, "parentSessionId" | "projectRoot"
 };
 type Row = { stamp: string; summary: SessionSummary | null };
 type Snapshot = { rows: Map<string, Row>; paths: Map<string, string> };
-const VERSION = 1;
+import { childIdentity } from "./subagents/identity";
+const VERSION = 2;
 
 const globals = globalThis as typeof globalThis & {
   __pivotSessionFileIndex?: { root: string; snapshot: Promise<Snapshot>; pending: Promise<unknown> };
@@ -113,6 +114,9 @@ async function summarize(path: string, fileMtime: number): Promise<SessionSummar
           modified: new Date(fileMtime).toISOString(), messageCount: 0, firstMessage: "",
           ...(typeof entry.parentSession === "string" ? { parentSessionPath: entry.parentSession } : {}),
         };
+      } else if (count === 2 && entry.type === "custom") {
+        const identity = childIdentity(entry, summary.id);
+        if(identity) summary.subagent = { name: identity.name, parentSessionId: identity.parentSessionId };
       } else if (entry.type === "session_info") {
         summary.name = typeof entry.name === "string" ? entry.name.trim() || undefined : undefined;
       } else if (entry.type === "message") {

@@ -411,6 +411,7 @@ export interface SessionInfo {
   lastUserMessageAt?: string;
   messageCount: number;
   firstMessage: string;
+  subagent?: {name:string; parentSessionId:string};
   parentSessionId?: string; // set if this session was forked from another
   /** Main repo root shared by all worktrees of this cwd (cwd itself for non-git dirs).
    *  Always set by the server; optional because the client builds transient

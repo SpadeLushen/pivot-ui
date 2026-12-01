@@ -1,3 +1,5 @@
+import { childIdentity } from "@/lib/subagents/identity";
+import { startRequestRpcSession } from "@/lib/request-rpc-session";
 import { NextResponse } from "next/server";
 import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -11,7 +13,7 @@ import {
   getLastUserMessageAt,
   readSessionHeader,
 } from "@/lib/session-reader";
-import { clearRpcSessionError, getRpcSession } from "@/lib/rpc-manager";
+import { childStarting, clearRpcSessionError, getRpcSession } from "@/lib/rpc-manager";
 import { setUnreadSession } from "@/lib/session-unread";
 import { sessionDirectoryMissing } from "@/lib/session-working-directory";
 import { resolveSessionProject } from "@/lib/worktree";
@@ -147,6 +149,7 @@ export async function GET(
     const info = header ? {
       path: filePath,
       id: header.id,
+      subagent: childIdentity(sm.getEntries()[0],header.id),
       cwd: header.cwd ?? "",
       projectRoot: project?.projectRoot ?? header.cwd,
       ...(project?.isWorktree && project.branch ? { worktreeBranch: project.branch } : {}),
@@ -199,7 +202,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
     const sm = SessionManager.open(filePath);
-    sm.appendSessionInfo(name.trim());
+    if(childIdentity(sm.getEntries()[0],id)){
+      const {session}=await startRequestRpcSession(id,filePath,sm.getCwd());
+      await session.send({type:"set_session_name",name:name.trim()});
+    }else sm.appendSessionInfo(name.trim());
     invalidateSessionListCache();
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -219,6 +225,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
+    if(childStarting(id))return NextResponse.json({error:"Stop the session before deleting it"},{status:409});
     // Read only the bounded header before deleting.
     const parentSessionPath = readSessionHeader(filePath)?.parentSession;
 
@@ -234,6 +241,7 @@ export async function DELETE(
           const lines = content.split("\n");
           const header = JSON.parse(lines[0]) as { type?: string; parentSession?: string };
           if (header.type === "session" && header.parentSession === filePath) {
+            if(lines[1] && childIdentity(JSON.parse(lines[1]),(header as {id:string}).id))continue; // Preserve the immutable native parent link, including for orphans.
             // Rewrite header with new parentSession
             header.parentSession = parentSessionPath;
             lines[0] = JSON.stringify(header);

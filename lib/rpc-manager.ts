@@ -5,6 +5,10 @@ import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@e
 import { bindModelHttpTransport } from "./model-http-transport";
 import { httpSettingsRevision } from "./model-http-settings";
 import { subscribeIdlePolicy } from "./preferences";
+import { childIdentity } from "./subagents/identity";
+import { roleSnapshot, childProfile, childServices, type ChildServices } from "./subagents/profile";
+import { parentTools, inbox } from "./subagents/tools";
+import { busyChild, queuedChild, submitChild, stopChild } from "./subagents/runs";
 import { randomUUID } from "crypto";
 import { MissingWorkingDirectoryError } from "./missing-working-directory";
 import { sessionDirectoryMissing } from "./session-working-directory";
@@ -227,12 +231,36 @@ export class AgentSessionWrapper {
   private readonly plainTextTheme = new PlainTextTheme();
 
   constructor(public readonly inner: AgentSessionLike, initialPackRevision = 0, private startupWarning?: string,
-    private appliedHttpRevision = httpSettingsRevision(), private releaseHttpTransport?: () => void) {
+    private appliedHttpRevision = httpSettingsRevision(), private releaseHttpTransport?: () => void, readonly child?: ChildServices) {
     this.sessionPersisted = Boolean(inner.sessionFile && existsSync(inner.sessionFile));
     this.workspacePackRevision = initialPackRevision;
     this.workspaceResourceRevision = resourceRevision(inner.sessionManager.getCwd());
   }
 
+  private retireChildAtIdle=false;
+  retireChildProfile(){
+    if(!this.child)return;
+    if(this.isRunning()||this.hasPendingInteraction())this.retireChildAtIdle=true;
+    else this.destroy();
+  }
+  private partialChildMessage?: AgentEvent;
+  private childToolEvents = new Map<string,AgentEvent>();
+  hasPendingInteraction() {return this.pendingUiRequests.size>0 || this.activeCustomUis.size>0;}
+  notifyChildQueue() {this.emit({type:"queue_update",steering:[],followUp:queuedChild(this.sessionId)});}
+  abortChildInput() {this.cancelExtensionUi();void this.inner.abort().catch(()=>{});}
+  async prepareChildRun() {
+    if(!this.child)throw Error("Child profile unavailable");
+    await this.ensureExtensionsBound();
+    activateAllSessionTools(this.inner);
+    await this.child.prepare(this.inner,roleSnapshot(this.inner.sessionManager));
+    this.resetIdleTimer();notifyRunningChange();
+  }
+  childSettled(error?:string) {
+    this.notifyChildQueue();
+    if(error)this.emit({type:"prompt_error",errorMessage:error});
+    this.emit({type:"prompt_done"});this.resetIdleTimer();notifyRunningChange();
+    if(this.retireChildAtIdle)this.destroy();
+  }
   private workspaceCwd(): string | undefined { return this.inner.sessionManager?.getCwd?.(); }
 
   private refreshWorkspacePacksInBackground(): void {
@@ -273,6 +301,12 @@ export class AgentSessionWrapper {
       await this.ensureWorkspacePacksReloaded();
       if (!this._alive || this.isRunning()) return;
       const cwd = this.workspaceCwd();
+      if (this.child) {
+        // Rebuild a child's validated entrypoints rather than reloading the parent's resource set.
+        if (cwd && resourceRevision(cwd) !== this.workspaceResourceRevision) this.retireChildProfile();
+        else activateAllSessionTools(this.inner);
+        return;
+      }
       if (cwd) {
         const desired = readOrchestration(cwd);
         const current = codemodeValues(this.inner.settingsManager.getSettings());
@@ -288,6 +322,7 @@ export class AgentSessionWrapper {
   }
 
   async ensureWorkspacePacksReloaded(): Promise<void> {
+    if(this.child)return;
     if (this.workspacePackReload) return this.workspacePackReload;
     const cwd = this.workspaceCwd();
     if (!cwd || !this._alive || this.isRunning()) return;
@@ -307,6 +342,7 @@ export class AgentSessionWrapper {
   }
 
   private async reloadResources(fromExtensionCommand = false): Promise<void> {
+    if(this.child)throw Error("Child resources are fixed for the lifetime of its wrapper");
     if (this.resourceReloadPromise) return this.resourceReloadPromise;
     const task = (async () => {
       // An extension command owns its pending prompt but may reload before an agent run starts.
@@ -371,7 +407,7 @@ export class AgentSessionWrapper {
   }
 
   isRunning(): boolean {
-    return this._alive && (this.promptRunning || this.inner.isStreaming || this.inner.isCompacting);
+    return this._alive && ((!!this.child && busyChild(this.sessionId)) || this.promptRunning || this.inner.isStreaming || this.inner.isCompacting);
   }
 
   start(): void {
@@ -380,15 +416,26 @@ export class AgentSessionWrapper {
       this.scheduleIdleTimeout();
     });
     const cwd = this.workspaceCwd();
-    if (cwd) this.unsubscribeResourceChanges = subscribeResourceChanges(cwd, () => this.refreshWorkspacePacksInBackground());
+    if (cwd) this.unsubscribeResourceChanges = subscribeResourceChanges(cwd, () => {
+      if (this.child) this.retireChildProfile();
+      else this.refreshWorkspacePacksInBackground();
+    });
     if (cwd) this.unsubscribeWorkspaceTools = subscribeWorkspaceTools(cwd, () => {
       this.refreshWorkspacePacksInBackground();
     });
     if (cwd) this.unsubscribeWorkspacePacks = subscribeWorkspacePacks(cwd, () => {
       this.emit({ type: "workspace_packs_changed" });
-      this.refreshWorkspacePacksInBackground();
+      if (this.child) this.retireChildProfile();
+      else this.refreshWorkspacePacksInBackground();
     });
     this.unsubscribe = this.inner.subscribe((event: AgentEvent) => {
+      if(this.child) {
+        if(event.type==="agent_start"||event.type==="agent_settled"){this.partialChildMessage=undefined;this.childToolEvents.clear();}
+        if(event.type==="message_update"||event.type==="message_start")this.partialChildMessage=event;
+        if(event.type==="message_end")this.partialChildMessage=undefined;
+        if(event.type==="tool_execution_start"||event.type==="tool_execution_update")this.childToolEvents.set(String(event.toolCallId)+event.type,event);
+        if(event.type==="tool_execution_end")for(const type of ["tool_execution_start","tool_execution_update"])this.childToolEvents.delete(String(event.toolCallId)+type);
+      }
       if (event.type === "thinking_level_changed") this.autoThinkingSelection = null;
       const entry = event.type === "entry_appended" ? event.entry as { type?: string; kind?: string } | undefined : undefined;
       if (!(entry?.type === "usage" && entry.kind === "cache_warm")) this.resetIdleTimer();
@@ -449,12 +496,12 @@ export class AgentSessionWrapper {
             notifyType: "warning",
             message: "Extension requested shutdown, but shutdown is not supported in pivot-ui.",
           } as ExtensionUiRequest as AgentEvent),
-          onError: (error) => this.emit({
+          onError: (error) => {if(this.child)this.child.guards.failure=error.error;this.emit({
             type: "extension_error",
             extensionPath: error.extensionPath,
             event: error.event,
             error: error.error,
-          }),
+          });},
         });
       } else {
         this.inner.extensionRunner.setUIContext?.(uiContext, EXTENSION_MODE);
@@ -574,7 +621,7 @@ export class AgentSessionWrapper {
     if (!this._alive || !this.idleTimeoutMs) return;
     const remaining = Math.max(0, this.lastActivity + this.idleTimeoutMs - Date.now());
     this.idleTimer = setTimeout(() => {
-      if (this.isRunning()) this.resetIdleTimer();
+      if (this.isRunning() || (this.child && this.hasPendingInteraction())) this.resetIdleTimer();
       else this.destroy();
     }, remaining);
   }
@@ -615,6 +662,11 @@ export class AgentSessionWrapper {
     else this.announcePersistedSession();
     listener(this.getExtensionUiSnapshot() as unknown as AgentEvent);
     for (const event of this.pendingUiRequests.values()) listener(event);
+    if(this.child && this.inner.isStreaming) {
+      listener({type:"agent_start"});
+      if(this.partialChildMessage) listener(this.partialChildMessage);
+      for(const e of this.childToolEvents.values())listener(e);
+    }
     // Extension startup can finish before the SSE route has attached its
     // listener. Replay the latest fire-and-forget UI state so a newly selected
     // session can restore statuses, widgets, and browser titles in that race.
@@ -658,6 +710,16 @@ export class AgentSessionWrapper {
   async send(command: Record<string, unknown>): Promise<unknown> {
     this.resetIdleTimer();
     const type = command.type as string;
+    if(this.child){
+      if(["prompt","steer","follow_up"].includes(type)){
+        requireWorkingDirectory(this.inner.sessionManager.getCwd());
+        return submitChild(this.inner.sessionManager,command.message as string,false,command.images as Parameters<typeof submitChild>[3],command.requestId as string|undefined);
+      }
+      if(type==="abort"){await stopChild(this.sessionId,"user_stop");return null;}
+      if(type==="get_commands")return {commands:[]};
+      if(type==="reload_workspace_packs")return {};
+      if(!["get_state","get_tools","get_session_stats","get_last_assistant_text","get_extension_ui","extension_ui_response","extension_ui_input","set_session_name","get_command_completions","fork"].includes(type))throw Error("Command unavailable in a role-bound child session");
+    }
     if (type === "prompt" || type === "steer" || type === "follow_up") {
       requireWorkingDirectory(this.inner.sessionManager.getCwd());
     }
@@ -785,7 +847,7 @@ export class AgentSessionWrapper {
           sessionId: this.inner.sessionId,
           sessionFile: this.inner.sessionFile ?? "",
           isStreaming: this.inner.isStreaming,
-          isPromptRunning: this.promptRunning,
+          isPromptRunning: this.promptRunning || (!!this.child && busyChild(this.sessionId)),
           isCompacting: this.inner.isCompacting,
           autoCompactionEnabled: this.inner.autoCompactionEnabled,
           autoRetryEnabled: this.inner.autoRetryEnabled,
@@ -795,10 +857,10 @@ export class AgentSessionWrapper {
             maxTokens: knownModelLimit(model.maxTokens) } : null,
           routedModel,
           messageCount: 0,
-          pendingMessageCount: this.inner.pendingMessageCount,
+          pendingMessageCount: this.child?queuedChild(this.sessionId).length:this.inner.pendingMessageCount,
           queuedMessages: {
             steering: [...this.inner.getSteeringMessages()],
-            followUp: [...this.inner.getFollowUpMessages()],
+            followUp: this.child?queuedChild(this.sessionId):[...this.inner.getFollowUpMessages()],
           },
           contextUsage: contextUsage
             ? { percent: contextUsage.percent, contextWindow: contextUsage.contextWindow, tokens: contextUsage.tokens }
@@ -1084,6 +1146,7 @@ export class AgentSessionWrapper {
 
   destroy(): void {
     if (!this._alive) return;
+    if(this.child && busyChild(this.sessionId))void stopChild(this.sessionId,"shutdown");
     this._alive = false;
     for (const reject of this.pendingInputRejections) reject(new Error("Session closed before input was accepted"));
     this.pendingInputRejections.clear();
@@ -1405,6 +1468,7 @@ export class AgentSessionWrapper {
       },
       onTerminalInput: () => () => {},
       setStatus: (key, text) => {
+        if(this.child && key==="pi-automode") this.child.guards.autoStatus=!/\bOFF\b/.test(text??"");
         if (text === undefined) this.extensionStatuses.delete(key);
         else this.extensionStatuses.set(key, text);
         this.emit({
@@ -1563,6 +1627,10 @@ function getLocks(): Map<string, Promise<{ session: AgentSessionWrapper; realSes
   return globalThis.__piStartLocks;
 }
 
+export function retireChildProfiles() {
+  for(const w of getRegistry().values())w.retireChildProfile?.();
+}
+export function childStarting(id:string){return getLocks().has(id)||busyChild(id);}
 export function getRpcSession(sessionId: string): AgentSessionWrapper | undefined {
   return getRegistry().get(sessionId);
 }
@@ -1642,14 +1710,14 @@ let lastSessionStatusSnapshot = "";
  * Recompute running/error session ids and, if either set changed since the
  * last notification, broadcast them to subscribers. Cheap to call often.
  */
-export function notifyRunningChange(): void {
+export function notifyRunningChange(force=false): void {
   const runningSessionIds = getRunningRpcSessionIds();
   const errorSessionIds = getErrorRpcSessionIds();
   const snapshot = JSON.stringify({
     runningSessionIds: [...runningSessionIds].sort(),
     errorSessionIds: [...errorSessionIds].sort(),
   });
-  if (snapshot === lastSessionStatusSnapshot) return;
+  if (!force && snapshot === lastSessionStatusSnapshot) return;
   lastSessionStatusSnapshot = snapshot;
   for (const listener of getRunningListeners()) {
     try { listener(runningSessionIds, errorSessionIds); } catch { /* ignore listener errors */ }
@@ -1674,6 +1742,7 @@ export async function startRpcSession(
   toolNames?: string[],
   toolPreset?: ToolPreset,
   requestedModel?: { provider: string; modelId: string },
+  preparedManager?: SessionManager,
 ): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
   const registry = getRegistry();
   const locks = getLocks();
@@ -1704,9 +1773,16 @@ export async function startRpcSession(
     }
     const agentDir = getAgentDir();
 
-    const sessionManager = sessionFile
+    const sessionManager = preparedManager ?? (sessionFile
       ? SessionManager.open(sessionFile, undefined)
-      : SessionManager.create(cwd, undefined);
+      : SessionManager.create(cwd, undefined));
+    const identity=childIdentity(sessionManager.getEntries()[0],sessionManager.getSessionId());
+    const snapshot=identity?roleSnapshot(sessionManager):undefined;
+    const profile=snapshot?await childProfile(cwd,snapshot):undefined;
+    if(profile){
+      const [provider,...rest]=profile.role.model.split("/");
+      requestedModel={provider,modelId:rest.join("/")};
+    }
 
     // Keep the full registry and ignore historical Pivot preset metadata.
     // Build services first so extension-registered providers are available
@@ -1718,7 +1794,8 @@ export async function startRpcSession(
     catch (error) { console.warn("[packs] MCP synchronization deferred", cwd, String(error)); }
     const initialPackRevision = readWorkspaceState({ cwd }).revision;
     const httpRevision = httpSettingsRevision();
-    const services = await createPivotAgentSessionServices({ cwd, agentDir }, legacyAzure || requestedModel?.provider === LEGACY_AZURE_PROVIDER);
+    const child=profile?await childServices(cwd,profile):undefined;
+    const services = child?.services ?? await createPivotAgentSessionServices({ cwd, agentDir }, legacyAzure || requestedModel?.provider === LEGACY_AZURE_PROVIDER);
     // Report the configuration failure without echoing SDK parser details.
     const configWarning = services.modelRuntime.getError() ? "Invalid models.json configuration." : undefined;
     const desired = requestedModel ?? (legacyAzure ? savedModel : undefined);
@@ -1734,7 +1811,12 @@ export async function startRpcSession(
       services,
       sessionManager,
       model: startupModel,
+      customTools:child?[inbox(sessionManager)]:parentTools(sessionManager),
+      ...(profile?{thinkingLevel:profile.role.thinkingLevel==="auto"?undefined:profile.role.thinkingLevel}:{}),
     });
+    if(profile && profile.role.thinkingLevel!=="auto" && inner.thinkingLevel!==profile.role.thinkingLevel) {
+      inner.dispose();await inner.modelRuntime.settleCredentialWrites();throw Error("Unsupported role thinking level: "+profile.role.thinkingLevel);
+    }
     // Never silently continue an old Azure conversation on a fallback provider/model.
     if (legacyAzure && !requestedModel && (inner.model?.provider !== savedModel.provider || inner.model?.id !== savedModel.modelId)) {
       inner.dispose();
@@ -1749,7 +1831,7 @@ export async function startRpcSession(
     // New sessions retain pi's deferred persistence until a conversation starts.
     const releaseTransport = bindModelHttpTransport(inner.modelRuntime, inner.settingsManager);
     const warning = [configWarning, sessionFile && modelFallbackMessage].filter(Boolean).join(" ");
-    const wrapper = new AgentSessionWrapper(inner, initialPackRevision, warning || undefined, httpRevision, releaseTransport);
+    const wrapper = new AgentSessionWrapper(inner, initialPackRevision, warning || undefined, httpRevision, releaseTransport, child);
     if (globalThis.__piStopping) {
       await wrapper.destroyAndWait();
       throw new Error("Agent runtime is shutting down");
@@ -1760,8 +1842,9 @@ export async function startRpcSession(
     const realSessionFile = inner.sessionFile as string | undefined;
     if (realSessionFile && existsSync(realSessionFile)) cacheSessionPath(realSessionId, realSessionFile);
 
-    wrapper.onDestroy(() => registry.delete(realSessionId));
+    wrapper.onDestroy(() => {registry.delete(realSessionId);if(child)notifyRunningChange(true);});
     registry.set(realSessionId, wrapper);
+    if(child)notifyRunningChange(true);
     wrapper.beginExtensionBinding();
 
     return { session: wrapper, realSessionId };
