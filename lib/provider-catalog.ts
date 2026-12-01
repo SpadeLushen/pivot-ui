@@ -42,7 +42,7 @@ export function normalizeProviderCatalog(body: unknown): ProviderCatalogModel[] 
       if (typeof item.capabilities.vision === "boolean" && !Array.isArray(isObject(item.modalities) ? item.modalities.input : undefined)) m.vision = item.capabilities.vision;
     }
     if (isObject(item.pricing)) {
-      for (const [field, key] of [["input", "input"], ["output", "output"], ["cache_read", "cacheRead"], ["cache_write", "cacheWrite"]] as const) {
+      for (const [field, key] of [["input", "input"], ["output", "output"], ["image_output", "imageOutput"], ["cache_read", "cacheRead"], ["cache_write", "cacheWrite"]] as const) {
         const price = item.pricing[field];
         if (typeof price === "number" && Number.isFinite(price) && price >= 0) (m.cost ??= {})[key] = price;
       }

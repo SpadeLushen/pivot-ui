@@ -518,6 +518,7 @@ const zh: Record<string, string> = {
   "auth.connectionLost": "登录连接已中断，请重新开始。",
   "auth.savedReloadFailed": "凭据已保存，但模型目录刷新失败，请刷新模型后重试。",
   "auth.disconnectFailed": "无法断开此提供商。",
+  "auth.savedKeyUnavailable": "已保存的密钥不可用",
   "auth.credentialsWriteFailed": "无法更新凭据，请检查文件权限后重试。",
 
   "auth.accountSignIn": "账户登录",
@@ -576,6 +577,7 @@ const zh: Record<string, string> = {
   "models.typedConfigNotice": "保存后通过 SDK typed 注册加载非 chat 模型。定义存放于 models.json 同目录的 pivot-models.json；聊天选择器仍只显示 chat。请选择受支持的 API，并设置模型或提供商的 Base URL。",
   "models.apiKeyConfigHelp": "环境变量使用 $NAME 或 ${NAME}，命令输出使用 !command，也可填写实际密钥。值仅在请求时解析。",
   "models.modelBaseUrl": "模型 Base URL 覆盖（默认继承提供商）",
+  "models.imageOutputRate": "图像输出",
   "models.imageOutput": "输出模态",
   "models.imageTextOutput": "同时返回文本",
   "models.configReadFailed": "无法读取模型配置，现有文件未改动。",

@@ -5,6 +5,8 @@ import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-
 import { openAIDecisionsApi } from "@earendil-works/pi-ai/api/openai-decisions.lazy";
 import { cloudflareWorkersAISystemOneApi } from "@earendil-works/pi-ai/api/cloudflare-workers-ai-system-one.lazy";
 import { llamaCppClassifyApi } from "@earendil-works/pi-ai/api/llama-cpp-classify.lazy";
+import { piDecisionApi } from "@earendil-works/pi-ai/api/pi-decision.lazy";
+import { piImageApi } from "@earendil-works/pi-ai/api/pi-image.lazy";
 import { openrouterImagesApi } from "@earendil-works/pi-ai/api/openrouter-images.lazy";
 import { ModelConfigurationError, validateModelConfiguration, type SavedModel, type ModelConfiguration } from "./typed-model-config";
 import { assertSdkChatConfiguration, readModelConfigUnlocked, withModelConfigLock } from "./model-config-store";
@@ -122,9 +124,9 @@ export async function installPivotTypedModels(runtime: ModelRuntime, config: Mod
         // A static copy would reintroduce chat models removed after a key-specific refresh.
         ...(name === "openrouter" && source ? { refreshModels: async () => mergeDefinitions() } : {}),
         classifiers: {
-          "typesafe-system-one": typesafeSystemOneApi(), "openai-decisions": openAIDecisionsApi(),
+          "pi-decision": piDecisionApi(), "typesafe-system-one": typesafeSystemOneApi(), "openai-decisions": openAIDecisionsApi(),
           "cloudflare-workers-ai-system-one": cloudflareWorkersAISystemOneApi(), "llama-cpp-classify": llamaCppClassifyApi(),
-        }, images: { "openrouter-images": openrouterImagesApi() },
+        }, images: { "openrouter-images": openrouterImagesApi(), "pi-image": piImageApi() },
       }]);
     }
     const owned = new Map<string, Registration>();

@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
+import { piSdkModule } from "./pi-sdk-module";
 import lockfile from "proper-lockfile";
 import { setTimeout as sleep } from "node:timers/promises";
 import { realpath, rename, writeFile } from "fs/promises";
@@ -115,8 +116,12 @@ class FileCredentialStore implements CredentialStore {
       const next = await fn(data[providerId]);
       if (next === undefined) return data[providerId];
       const merged: Record<string, Credential> = { ...data, [providerId]: next };
+      // ModelRuntime caches command results across runtimes in the same process.
+      const command = next.type === "api_key" && next.key?.startsWith("!") ? next.key : undefined;
+      const resolver = command ? piSdkModule<{ clearConfigValueCacheEntry(key: string): void }>("core/resolve-config-value.js") : undefined;
       beforeWrite();
       await writeAuthData(path, merged);
+      if (command && resolver) resolver.clearConfigValueCacheEntry(command);
       return next;
     }, options);
   }

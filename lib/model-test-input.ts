@@ -28,6 +28,7 @@ export function modelTestUsage(usage?: Usage) {
   if (!usage) return undefined;
   const numeric = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
   return {
+    reasoning: numeric(usage.reasoning), imageOutput: numeric(usage.imageOutput),
     input: numeric(usage.input), output: numeric(usage.output),
     cacheRead: numeric(usage.cacheRead), cacheWrite: numeric(usage.cacheWrite),
     cost: usage.cost ? {

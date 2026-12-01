@@ -1719,11 +1719,14 @@ export async function startRpcSession(
     const initialPackRevision = readWorkspaceState({ cwd }).revision;
     const httpRevision = httpSettingsRevision();
     const services = await createPivotAgentSessionServices({ cwd, agentDir }, legacyAzure || requestedModel?.provider === LEGACY_AZURE_PROVIDER);
+    // Report the configuration failure without echoing SDK parser details.
+    const configWarning = services.modelRuntime.getError() ? "Invalid models.json configuration." : undefined;
     const desired = requestedModel ?? (legacyAzure ? savedModel : undefined);
     const startupModel = desired ? services.modelRuntime.getModel(desired.provider, desired.modelId) : undefined;
     if (desired && (!startupModel || !services.modelRuntime.getAvailableSnapshot().some(
       (model) => model.provider === desired.provider && model.id === desired.modelId,
     ))) {
+      if (configWarning) throw new Error(configWarning);
       if (requestedModel) throw new Error(`Model unavailable: ${desired.provider}/${desired.modelId}`);
       throw new Error("Saved Azure model could not be restored. Configure its credentials/model before continuing.");
     }
@@ -1745,7 +1748,8 @@ export async function startRpcSession(
 
     // New sessions retain pi's deferred persistence until a conversation starts.
     const releaseTransport = bindModelHttpTransport(inner.modelRuntime, inner.settingsManager);
-    const wrapper = new AgentSessionWrapper(inner, initialPackRevision, sessionFile ? modelFallbackMessage : undefined, httpRevision, releaseTransport);
+    const warning = [configWarning, sessionFile && modelFallbackMessage].filter(Boolean).join(" ");
+    const wrapper = new AgentSessionWrapper(inner, initialPackRevision, warning || undefined, httpRevision, releaseTransport);
     if (globalThis.__piStopping) {
       await wrapper.destroyAndWait();
       throw new Error("Agent runtime is shutting down");

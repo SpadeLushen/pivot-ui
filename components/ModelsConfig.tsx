@@ -116,6 +116,8 @@ interface ApiKeyProvider {
   storedType?: "api_key" | "oauth";
 }
 
+const hasApiKeyEntry = (p: ApiKeyProvider) => p.configured || p.storedType === "api_key";
+
 type OAuthLoginState =
   | { phase: "idle" }
   | { phase: "connecting" }
@@ -140,7 +142,7 @@ interface ModelEntry extends SavedSamplingFields {
   input?: string[];
   contextWindow?: number;
   maxTokens?: number;
-  cost?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+  cost?: { input?: number; output?: number; imageOutput?: number; cacheRead?: number; cacheWrite?: number };
   compat?: Record<string, unknown>;
 }
 
@@ -535,6 +537,8 @@ function ModelDetail({
   const changeType = (type: CatalogModelType) => onChange(withModelType(model, type));
   const testDisabled = !model.id.trim() || modelType === "image" || (modelType === "classifier" && !classifierInput.trim());
   const set = <K extends keyof ModelEntry>(k: K, v: ModelEntry[K]) => onChange({ ...model, [k]: v });
+  const costFields: (keyof NonNullable<ModelEntry["cost"]>)[] = ["input", "output", "cacheRead", "cacheWrite"];
+  if (modelType === "image") costFields.push("imageOutput");
   const costVal = (k: keyof NonNullable<ModelEntry["cost"]>) => model.cost?.[k] !== undefined ? String(model.cost[k]) : "";
   const setCost = (k: keyof NonNullable<ModelEntry["cost"]>, v: string) => {
     const n = parseFloat(v);
@@ -746,9 +750,9 @@ function ModelDetail({
       <div>
         <SectionTitle>Cost (per million tokens)</SectionTitle>
         <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
-          {(["input", "output", "cacheRead", "cacheWrite"] as const).map((k) => (
-            <Field key={k} label={k}>
-              <NumInput value={costVal(k)} onChange={(v) => setCost(k, v)} placeholder="0" />
+          {costFields.map((k) => (
+            <Field key={k} label={k === "imageOutput" ? t("models.imageOutputRate") : k}>
+              <NumInput value={costVal(k)} onChange={(v) => setCost(k, v)} placeholder={k === "imageOutput" ? "—" : "0"} />
             </Field>
           ))}
         </div>
@@ -1196,16 +1200,11 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.configured ? "#4ade80" : "var(--border)", display: "inline-block" }} />
           <span style={{ fontSize: 11, color: provider.configured ? "#4ade80" : "var(--text-dim)" }}>
-            {provider.configured ? "configured" : "not configured"}
+            {provider.configured ? "configured" : provider.storedType === "api_key" ? t("auth.savedKeyUnavailable") : "not configured"}
           </span>
         </div>
       </div>
 
-      <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-        {provider.configured
-          ? `API key is stored. Enter a new key below to replace it, or disconnect to remove it.`
-          : `Enter your ${provider.displayName} API key to enable ${provider.modelCount} model${provider.modelCount !== 1 ? "s" : ""}.`}
-      </p>
 
       <Field label="API Key">
         <div style={{ display: "flex", gap: 6 }}>
@@ -1213,7 +1212,7 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
             value={apiKey}
             onChange={setApiKey}
             onKeyDown={(e) => { if (e.key === "Enter" && apiKey.trim()) handleSave(); }}
-            placeholder={provider.configured ? "Enter new key to replace…" : "sk-…"}
+            placeholder={provider.storedType === "api_key" ? "Enter new key to replace…" : "sk-…"}
             style={{ flex: 1 }}
             autoComplete="off"
             spellCheck={false}
@@ -1242,7 +1241,7 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
 
       {error && <p style={{ margin: 0, fontSize: 12, color: "#f87171" }}>{error}</p>}
 
-      {provider.configured && (
+      {provider.storedType === "api_key" && (
         <button
           onClick={handleRemove}
           disabled={removing}
@@ -1325,7 +1324,7 @@ function AddProviderPicker({
   const q = search.trim().toLowerCase();
 
   const availableOAuth = oauthProviders.filter((p) => !p.loggedIn && (!q || p.name.toLowerCase().includes(q)));
-  const availableApiKey = apiKeyProviders.filter((p) => !p.configured && (!q || p.displayName.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)));
+  const availableApiKey = apiKeyProviders.filter((p) => !hasApiKeyEntry(p) && (!q || p.displayName.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)));
   const showCustom = !q || "custom".includes(q) || "openai-compatible".includes(q) || "anthropic-compatible".includes(q);
 
   const totalCount = availableOAuth.length + availableApiKey.length + (showCustom ? 1 : 0);
@@ -1598,7 +1597,7 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
 
   const providers = Object.entries(config.providers ?? {});
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
-  const activeApiKey = apiKeyProviders.filter((p) => p.configured);
+  const activeApiKey = apiKeyProviders.filter(hasApiKeyEntry);
 
   // Resolve current detail
   const detailContent = (() => {

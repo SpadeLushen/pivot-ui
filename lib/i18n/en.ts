@@ -516,6 +516,7 @@ const en: Record<string, string> = {
   "auth.connectionLost": "The login connection was interrupted. Start again.",
   "auth.savedReloadFailed": "Credentials were saved, but the model catalog could not refresh. Refresh Models to retry.",
   "auth.disconnectFailed": "Unable to disconnect this Provider.",
+  "auth.savedKeyUnavailable": "Saved key unavailable",
   "auth.credentialsWriteFailed": "Unable to update credentials. Check file permissions and try again.",
 
   "auth.accountSignIn": "Account sign-in",
@@ -574,6 +575,7 @@ const en: Record<string, string> = {
   "models.typedConfigNotice": "Save loads non-chat models through typed SDK registration. Definitions are stored in pivot-models.json beside models.json; the chat picker remains chat-only. Select a supported API and set a model or Provider Base URL.",
   "models.apiKeyConfigHelp": "Use $NAME or ${NAME} for an environment variable, !command for command output, or a literal key. Values are resolved only when requested.",
   "models.modelBaseUrl": "Model Base URL override (inherits Provider)",
+  "models.imageOutputRate": "Image output",
   "models.imageOutput": "Output modalities",
   "models.imageTextOutput": "Also return text",
   "models.configReadFailed": "Unable to read model configuration. Existing files have not been changed.",

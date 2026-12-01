@@ -2,8 +2,8 @@ import type { ModelType } from "@earendil-works/pi-ai";
 
 export const MODEL_APIS = {
   chat: ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"],
-  classifier: ["typesafe-system-one", "openai-decisions", "cloudflare-workers-ai-system-one", "llama-cpp-classify"],
-  image: ["openrouter-images"],
+  classifier: ["typesafe-system-one", "openai-decisions", "cloudflare-workers-ai-system-one", "llama-cpp-classify", "pi-decision"],
+  image: ["openrouter-images", "pi-image"],
 } as const;
 /** Opaque, hand-edited JSON: preserve unknown keys, nulls and future thinking levels.
  * These fields are carried through editing/storage, never normalized by the UI.
@@ -22,7 +22,7 @@ export interface SavedModel extends SavedSamplingFields {
   input?: string[];
   output?: string[];
   contextWindow?: number;
-  cost?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+  cost?: { input?: number; output?: number; imageOutput?: number; cacheRead?: number; cacheWrite?: number };
 }
 export interface SavedProvider {
   [key: string]: unknown;
@@ -82,7 +82,7 @@ export function validateModelConfiguration(value: unknown): asserts value is Mod
       const cost = model.cost;
       if (cost !== undefined) {
         if (!record(cost)) fail("Invalid model cost");
-        for (const key of ["input", "output", "cacheRead", "cacheWrite"]) {
+        for (const key of ["input", "output", "cacheRead", "cacheWrite", "imageOutput"]) {
           const amount = cost[key];
           if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0)) fail("Invalid model cost");
         }
