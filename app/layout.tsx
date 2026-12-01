@@ -34,6 +34,7 @@ export default function RootLayout({
       <head>
         {/* Seed the tab title without streaming route metadata over session updates. */}
         <title>Pivot UI</title>
+        <meta name="application-title" content="Pivot UI" />
         <meta name="google" content="notranslate" />
         <script
           dangerouslySetInnerHTML={{

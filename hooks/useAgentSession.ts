@@ -39,6 +39,11 @@ import { supportedThinkingLevel, type ThinkingLevelOption } from "@/lib/thinking
 
 import { sessionDetailUrl, type SessionData } from "@/lib/session-detail";
 
+function syncApplicationTitle() {
+  const meta = document.head.querySelector<HTMLMetaElement>('meta[name="application-title"]');
+  if (meta && meta.content !== document.title) meta.content = document.title;
+}
+
 interface StreamingState {
   isStreaming: boolean;
   streamingMessage: Partial<AgentMessage> | null;
@@ -475,6 +480,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const status = titleStatusRef.current;
     const prefix = status === "ongoing" ? "[Ongoing] " : status === "done" ? "[Done] " : "";
     document.title = prefix + (suffix ? `${base} ${suffix}` : base);
+    syncApplicationTitle();
   }, []);
   useEffect(() => {
     const updateTitle = () => {
@@ -493,7 +499,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
   }, [agentRunning, session?.id, applyDocumentTitle]);
 
-  useEffect(() => () => { document.title = "Pivot UI"; }, []);
+  useEffect(() => () => {
+    document.title = "Pivot UI";
+    syncApplicationTitle();
+  }, []);
   const queueToggleInFlightRef = useRef(false);
   const agentRunRef = useRef(new AgentRunState());
   const inputPending = inputSending || (agentRunRef.current.running && !agentRunning);
