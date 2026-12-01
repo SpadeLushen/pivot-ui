@@ -502,13 +502,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSessionRe
   const waitingSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "waiting")), [unreadSessions]);
   const { records: workspaceRecords, ready: workspacesReady, error: workspaceError, refresh: refreshWorkspaces, update: updateWorkspace } = useWorkspaceRegistry();
   const hiddenWorkspaces = useMemo(() => new Set(workspaceRecords.filter((record) => record.removed).map((record) => record.path)), [workspaceRecords]);
-  const workspaceEntries = useMemo(() => {
-    const activeRoot = allSessions.find((session) => session.cwd === selectedCwd)?.projectRoot
-      ?? (selectedCwd === selectedCwdProp ? selectedProjectRoot : null) ?? selectedCwd;
-    return getWorkspaceEntries(allSessions, workspaceRecords, activeRoot);
-  }, [allSessions, workspaceRecords, selectedCwd, selectedCwdProp, selectedProjectRoot]);
+  const activeRoot = allSessions.find((session) => session.cwd === selectedCwd)?.projectRoot
+    ?? (selectedCwd === selectedCwdProp ? selectedProjectRoot : null) ?? selectedCwd;
+  const { draftSessionIds, workspaceDraftUpdates } = useDraftActivity(allSessions, activeRoot);
+  const workspaceEntries = useMemo(() => getWorkspaceEntries(allSessions, workspaceRecords, activeRoot, workspaceDraftUpdates.keys()),
+    [allSessions, workspaceRecords, activeRoot, workspaceDraftUpdates]);
   const customWorkspaces = useMemo(() => workspaceEntries.map((entry) => entry.path), [workspaceEntries]);
-  const { draftSessionIds, workspaceDraftUpdates } = useDraftActivity(allSessions, customWorkspaces);
   const workspaceTags = useMemo(() => new Map(workspaceRecords.map((record) => [record.path, record.tag])), [workspaceRecords]);
   const [allWorkspacesOpen, setAllWorkspacesOpen] = useState(false);
   const [tagWorkspace, setTagWorkspace] = useState<string | null>(null);

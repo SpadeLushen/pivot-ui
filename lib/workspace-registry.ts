@@ -76,20 +76,22 @@ export function workspaceName(path: string): string {
   return normalized.slice(separator + 1) || normalized;
 }
 
-/** Metadata decorates session-backed workspaces; only the open directory may be sessionless. */
+/** Sessions, nonempty drafts and the open directory determine membership; records only supply metadata. */
 export function getWorkspaceEntries(
   sessions: readonly Pick<SessionInfo, "cwd" | "projectRoot">[],
   records: readonly WorkspaceRecord[],
   activePath: string | null = null,
+  draftRoots: Iterable<string> = [],
 ): WorkspaceEntry[] {
   const byPath = new Map<string, WorkspaceRecord>();
   for (const session of sessions) {
     const path = session.projectRoot ?? session.cwd;
     if (path) byPath.set(path, { path, tag: "", removed: false });
   }
-  if (activePath && !byPath.has(activePath)) {
-    byPath.set(activePath, { path: activePath, tag: "", removed: false });
+  for (const path of draftRoots) {
+    byPath.set(path, { path, tag: "", removed: false });
   }
+  if (activePath) byPath.set(activePath, { path: activePath, tag: "", removed: false });
   for (const record of records) {
     if (byPath.has(record.path)) byPath.set(record.path, record);
   }
