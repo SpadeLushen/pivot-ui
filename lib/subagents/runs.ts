@@ -136,11 +136,18 @@ async function childEntries(parent:string,id:string) {
   if(!d || d.parentSessionId!==parent)throw Error("unknown_child");
   return {entries,path,d,cwd:live?.getCwd()};
 }
-export async function sendChild(parent:string,id:string,text:string) {
+export async function sendChild(parent:string,id:string,text:string,title?:string) {
   const {path,cwd}=await childEntries(parent,id);
   const a=rounds.get(id);
   const sm=a?.sm??(await startRpcSession(id,path,cwd??SessionManager.open(path).getCwd())).session.inner.sessionManager;
-  return submitChild(sm,text,true);
+  const receipt=submitChild(sm,text,true);
+  const newTitle=title?.trim();
+  // Apply titles in submission order, without waiting for a starting run's receipt.
+  if(newTitle && newTitle!==sm.getSessionName()) {
+    sm.appendSessionInfo(newTitle);
+    invalidateSessionListCache(true);
+  }
+  return receipt;
 }
 export async function childStatus(parent:string,id:string,runId?:string,result=false) {
   const active=rounds.get(id);

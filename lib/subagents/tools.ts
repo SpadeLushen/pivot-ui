@@ -24,7 +24,10 @@ export function parentTools(sm:SessionManager){
     tool("status","Inspect a child without waiting.",Type.Object(round),p=>childStatus(parent,p.childId,p.runId)),
     tool("wait","Wait for this run. Timeout or caller cancellation leaves the child running.",Type.Object({...round,timeoutMs:Type.Optional(Type.Integer({minimum:0,maximum:2147483647}))}),(p,s)=>waitChild(parent,p.childId,p.runId,p.timeoutMs,s)),
     tool("result","Read final text for this run, or not_ready.",Type.Object(round),p=>childStatus(parent,p.childId,p.runId,true)),
-    tool("send","Queue verbatim instructions or start a new round in the same child.",Type.Object({childId:id,prompt:id}),p=>sendChild(parent,p.childId,p.prompt)),
+    tool("send","Queue verbatim instructions or start a new round in the same child.",Type.Object({
+      childId:id, prompt:id,
+      title:Type.Optional(Type.String({description:"New child session title. Omit or leave blank to keep the current title."})),
+    }),({childId,prompt,title})=>sendChild(parent,childId,prompt,title)),
     tool("stop","Stop the child and cancel its pending inputs.",target,async p=>{await childStatus(parent,p.childId);await stopChild(p.childId,"parent_stop");return childStatus(parent,p.childId);}),
   ];
 }

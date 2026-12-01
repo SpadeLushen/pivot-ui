@@ -14,6 +14,6 @@
 
 **审批发生在哪里？** 在提出请求的子会话中。父会话可以继续等待。选择本会话仅针对该孩子；工作区授权、拒绝和取消均由扩展解释。批准不会自动重放被拒操作。关闭标签页只断开视图，不等于停止。
 
-**追加和停止。** 浏览器输入普通用户消息，父代理通过 `subagent_send` 追加指令；活动中按接收次序处理。孩子可用 `subagent_inbox` 分页取回父指令原文。当前轮结束后再发消息，同一个 `childId` 会有新的 `runId`。父代理用 `subagent_wait` 等指定轮、`subagent_result` 取该轮回复；等待超时不停止任务。`status` 中自然完成是 `completed / natural`，子页面手动停止是 `stopped / user_stop`，父代理停止是 `stopped / parent_stop`。服务重启后未结算的轮次显示为中断，不会自行重跑。
+**追加和停止。** 浏览器输入普通用户消息，父代理通过 `subagent_send({childId, prompt})` 追加指令；活动中按接收次序处理。追加指令或开始下一轮时，可同时传入 `title` 修改子会话标题。标题会去除首尾空白；省略或仅传空白时保留当前标题。孩子可用 `subagent_inbox` 分页取回父指令原文。当前轮结束后再发消息，同一个 `childId` 会有新的 `runId`。父代理用 `subagent_wait` 等指定轮、`subagent_result` 取该轮回复；等待超时不停止任务。`status` 中自然完成是 `completed / natural`，子页面手动停止是 `stopped / user_stop`，父代理停止是 `stopped / parent_stop`。服务重启后未结算的轮次显示为中断，不会自行重跑。
 
 **设置与历史。** 设置保存在 `~/.pivot-ui/subagents.json`。每次派生保留角色快照；从白名单移除其必需扩展后，这个孩子的历史仍可读，但不能在缺少该扩展时续跑。原生孩子的 JSONL 文件头指向父文件，首条自定义记录是 `pivot-subagents.identity`。普通 Fork 不是子代理。
