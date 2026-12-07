@@ -12,6 +12,7 @@ export interface SubagentRoleConfig {
   appendSystemPrompt: string;
   model: string;
   thinkingLevel: string;
+  enabled: boolean;
 }
 
 export interface SubagentRoleDraft extends SubagentRoleConfig {
@@ -102,6 +103,7 @@ export function normalizeRole(raw: unknown): SubagentRoleConfig {
     appendSystemPrompt: typeof record.appendSystemPrompt === "string" ? record.appendSystemPrompt : "",
     model: typeof record.model === "string" ? record.model : "",
     thinkingLevel: thinkingRaw || "auto",
+    enabled: typeof record.enabled === "boolean" ? record.enabled : true,
   };
 }
 
@@ -297,7 +299,8 @@ function rolesEqual(a: SubagentRoleDraft[], b: SubagentRoleDraft[]): boolean {
       x.description !== y.description ||
       x.appendSystemPrompt !== y.appendSystemPrompt ||
       x.model !== y.model ||
-      (x.thinkingLevel.trim() || "auto") !== (y.thinkingLevel.trim() || "auto")
+      (x.thinkingLevel.trim() || "auto") !== (y.thinkingLevel.trim() || "auto") ||
+      x.enabled !== y.enabled
     ) {
       return false;
     }

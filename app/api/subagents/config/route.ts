@@ -1,6 +1,6 @@
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { retireChildProfiles } from "@/lib/rpc-manager";
-import { readConfig, saveConfig } from "@/lib/subagents/config";
+import { checkedRole, readConfig, saveConfig } from "@/lib/subagents/config";
 import { extensionInventory } from "@/lib/subagents/extensions";
 import { getAllowedFileRoots, isFilePathAllowed } from "@/lib/file-access";
 export const dynamic="force-dynamic";
@@ -20,7 +20,7 @@ export async function PUT(req:Request) {
     const extensions=await inventory(cwd||null);
     const before=readConfig().config;
     const saved=saveConfig(config,revision,extensions.map(e=>e.id));
-    if(JSON.stringify(before.childExtensions)!==JSON.stringify(saved.config.childExtensions)||before.enabled!==saved.config.enabled||JSON.stringify(before.agents)!==JSON.stringify(saved.config.agents))retireChildProfiles();
+    if(JSON.stringify(before.childExtensions)!==JSON.stringify(saved.config.childExtensions)||before.enabled!==saved.config.enabled||JSON.stringify(before.agents.map(checkedRole))!==JSON.stringify(saved.config.agents.map(checkedRole)))retireChildProfiles();
     return Response.json({...saved,extensions});
   } catch(e){return Response.json({error:String(e)},{status:String(e).includes("Settings changed")?409:400});}
 }

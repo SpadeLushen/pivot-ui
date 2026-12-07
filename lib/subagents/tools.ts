@@ -4,7 +4,7 @@ import { busyChild, childStatus, listChildren, rows, sendChild, spawnChild, stop
 import { enabledConfig } from "./config";
 const id=Type.String({minLength:1}),target=Type.Object({childId:id}),round={childId:id,runId:Type.Optional(id)};
 function listRoles() {
-  return enabledConfig().agents.map(({name, description}) => ({role: name, description}));
+  return enabledConfig().agents.filter(role => role.enabled).map(({name, description}) => ({role: name, description}));
 }
 function tool<P extends TSchema>(n:string,description:string,parameters:P,act:(p:Static<P>,s?:AbortSignal)=>unknown) {
   const name="subagent_"+n;
@@ -14,8 +14,8 @@ function tool<P extends TSchema>(n:string,description:string,parameters:P,act:(p
 export function parentTools(sm:SessionManager){
   const parent=sm.getSessionId();
   return [
-    tool("list_roles", "List currently configured Pivot subagent roles and their descriptions.", Type.Object({}), listRoles),
-    tool("spawn", "Start a persistent Pivot child with a task-specific title and full task context. Before each spawn, call subagent_list_roles to choose a currently configured role.", Type.Object({
+    tool("list_roles", "List enabled Pivot subagent roles and their descriptions.", Type.Object({}), listRoles),
+    tool("spawn", "Start a persistent Pivot child with a task-specific title and full task context. Before each spawn, call subagent_list_roles to choose an enabled role.", Type.Object({
       role: Type.String({minLength: 1, description: "Exact role returned by subagent_list_roles."}),
       title: Type.String({minLength: 1, pattern: "\\S", description: "Short user-facing title for this task, not the role name or full instructions."}),
       prompt: Type.String({minLength: 1, description: "Complete instructions and relevant context for the child."}),

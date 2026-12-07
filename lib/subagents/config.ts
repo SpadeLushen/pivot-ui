@@ -5,7 +5,8 @@ import { getPivotUiConfigDir } from "../attachment-config";
 import { isThinkingLevelOption, type ThinkingLevelOption } from "../thinking-levels";
 
 export interface Role { name: string; description: string; appendSystemPrompt: string; model: string; thinkingLevel: ThinkingLevelOption }
-export interface Config { enabled: boolean; maxConcurrent: number; showInList: boolean; listLayout: "flat"|"branch"; openTarget: "main"|"right"; childExtensions: string[]; agents: Role[] }
+export interface ConfiguredRole extends Role { enabled: boolean }
+export interface Config { enabled: boolean; maxConcurrent: number; showInList: boolean; listLayout: "flat"|"branch"; openTarget: "main"|"right"; childExtensions: string[]; agents: ConfiguredRole[] }
 const defaults: Config = { enabled:false, maxConcurrent:1, showInList:true, listLayout:"branch", openTarget:"main", childExtensions:[], agents:[] };
 export function checkedRole(r: Role): Role {
   if (!r || typeof r.name !== "string" || !/^[\w-]{1,64}$/.test(r.name) || typeof r.description !== "string" || !r.description.trim() ||
@@ -15,7 +16,11 @@ export function checkedRole(r: Role): Role {
 function checked(c:Config):Config {
   if (!c || typeof c.enabled!=="boolean" || typeof c.showInList!=="boolean" || !Number.isSafeInteger(c.maxConcurrent) || c.maxConcurrent<1 || c.maxConcurrent>16 ||
     !["branch","flat"].includes(c.listLayout) || !["main","right"].includes(c.openTarget) || !Array.isArray(c.agents) || !Array.isArray(c.childExtensions) || !c.childExtensions.every(x=>typeof x==="string" && x.length>0)) throw Error("Invalid Subagents configuration");
-  const agents=c.agents.map(checkedRole);
+  const agents=c.agents.map(r => {
+    const role = checkedRole(r);
+    if (r.enabled !== undefined && typeof r.enabled !== "boolean") throw Error("Invalid role enabled flag: " + role.name);
+    return { ...role, enabled: r.enabled ?? true };
+  });
   if(new Set(agents.map(r=>r.name.toLowerCase())).size!==agents.length) throw Error("Duplicate agent name");
   return {enabled:c.enabled,maxConcurrent:c.maxConcurrent,showInList:c.showInList,listLayout:c.listLayout,openTarget:c.openTarget,agents,childExtensions:[...new Set(c.childExtensions)]};
 }

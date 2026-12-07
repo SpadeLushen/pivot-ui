@@ -76,12 +76,22 @@ export function SubagentsRolesPane({
   const editingRole = editingUid ? roles.find((r) => r.uid === editingUid) ?? null : null;
 
   if (!editingRole) {
+    const enabledCount = roles.filter((r) => r.enabled).length;
+    const hasDisabled = enabledCount < roles.length;
+
     return (
       <section aria-labelledby={`${idPrefix}-heading-roles`}>
         <div className={styles.paneHead}>
-          <h2 id={`${idPrefix}-heading-roles`} className={styles.paneTitle}>
-            {copy.rolesTitle}
-          </h2>
+          <div className={styles.paneHeadTitle}>
+            <h2 id={`${idPrefix}-heading-roles`} className={styles.paneTitle}>
+              {copy.rolesTitle}
+            </h2>
+            {hasDisabled && (
+              <span className={`${styles.pill} ${styles.pillAccent}`}>
+                {copy.rolesEnabledSummary(enabledCount, roles.length)}
+              </span>
+            )}
+          </div>
           <button
             ref={addBtnRef}
             type="button"
@@ -116,7 +126,10 @@ export function SubagentsRolesPane({
                 const isConfirming = confirmDeleteUid === role.uid;
 
                 return (
-                  <div key={role.uid} className={styles.roleItem}>
+                  <div
+                    key={role.uid}
+                    className={`${styles.roleItem} ${role.enabled ? "" : styles.roleItemDisabled}`}
+                  >
                     <button
                       type="button"
                       className={styles.roleItemMain}
@@ -127,6 +140,7 @@ export function SubagentsRolesPane({
                         <span className={`${styles.roleItemName} ${trimmedName ? "" : styles.isEmpty}`}>
                           {displayName}
                         </span>
+                        {!role.enabled && <span className={styles.pill}>{copy.roleDisabledBadge}</span>}
                         {hasErr && <span className={styles.badgeErr}>{copy.roleIncompleteBadge}</span>}
                       </div>
                       {role.description.trim() && (
@@ -165,6 +179,17 @@ export function SubagentsRolesPane({
                         </>
                       ) : (
                         <>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className={`${styles.switch} ${styles.roleItemSwitch}`}
+                            checked={role.enabled}
+                            disabled={saving}
+                            aria-label={copy.toggleRoleEnabledAria(displayName)}
+                            onChange={(e) =>
+                              onUpdateRole(role.uid, (r) => ({ ...r, enabled: e.target.checked }))
+                            }
+                          />
                           <button
                             type="button"
                             className={styles.iconBtn}
@@ -215,7 +240,7 @@ export function SubagentsRolesPane({
           </span>
         </button>
 
-        <div className={styles.roleDeleteConfirm}>
+        <div className={styles.roleEditorActions}>
           {isConfirming ? (
             <>
               <button
@@ -236,15 +261,28 @@ export function SubagentsRolesPane({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnSm} ${styles.btnDangerGhost}`}
-              disabled={saving}
-              onClick={() => onAskDelete(editingRole.uid)}
-            >
-              <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
-              {copy.deleteRole}
-            </button>
+            <>
+              <input
+                type="checkbox"
+                role="switch"
+                className={styles.switch}
+                checked={editingRole.enabled}
+                disabled={saving}
+                aria-label={copy.toggleRoleEnabledAria(crumbName)}
+                onChange={(e) =>
+                  onUpdateRole(editingRole.uid, (r) => ({ ...r, enabled: e.target.checked }))
+                }
+              />
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSm} ${styles.btnDangerGhost}`}
+                disabled={saving}
+                onClick={() => onAskDelete(editingRole.uid)}
+              >
+                <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
+                {copy.deleteRole}
+              </button>
+            </>
           )}
         </div>
       </div>

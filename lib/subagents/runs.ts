@@ -5,7 +5,7 @@ import { startRpcSession, getRpcSession, type AgentSessionWrapper } from "../rpc
 import { listAllSessions, cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "../session-reader";
 import { persistEmptySession } from "../session-persistence";
 import { childIdentity, identityType, type Identity } from "./identity";
-import { enabledConfig } from "./config";
+import { checkedRole, enabledConfig } from "./config";
 
 export const key=(suffix:string)=>"pivot-subagents."+suffix;
 type State="starting"|"running"|"stopping"|"completed"|"failed"|"stopped"|"truncated"|"interrupted";
@@ -116,11 +116,12 @@ export function spawnChild(parent:SessionManager,name:string,title:string,text:s
   const initialTitle = typeof title === "string" ? title.trim() : "";
   if (!initialTitle) throw Error("A nonempty child session title is required");
   const c=enabledConfig(),role=c.agents.find(r=>r.name===name),file=parent.getSessionFile();
+  if(role && !role.enabled) throw Error("Subagent role is disabled: " + name);
   if(!role||!file||!text.trim()||childIdentity(parent.getEntries()[0],parent.getSessionId()))throw Error("Unknown role, invalid task or parent");
   capacity(parent.getSessionId(),c.maxConcurrent);
   const sm=SessionManager.create(parent.getCwd(),parent.getSessionDir(),{parentSession:file});
   const d:Identity={version:1,kind:"subagent",name,parentSessionId:parent.getSessionId(),sessionId:sm.getSessionId()};
-  sm.appendCustomEntry(identityType,d);journal(sm,"role",{role,childExtensions:c.childExtensions});
+  sm.appendCustomEntry(identityType,d);journal(sm,"role",{role:checkedRole(role),childExtensions:c.childExtensions});
   sm.appendSessionInfo(initialTitle);
   persistEmptySession(sm);
   cacheSessionPath(d.sessionId,sm.getSessionFile()!);invalidateSessionListCache(true);

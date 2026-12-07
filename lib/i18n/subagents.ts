@@ -58,6 +58,9 @@ export interface SubagentsCopy {
   rolesEmpty: string;
   untitledRole: string;
   roleIncompleteBadge: string;
+  roleDisabledBadge: string;
+  toggleRoleEnabledAria: (name: string) => string;
+  rolesEnabledSummary: (enabled: number, total: number) => string;
   roleModelUnset: string;
   roleThinkingSummary: (label: string) => string;
   roleNameLabel: string;
@@ -150,6 +153,9 @@ export const SUBAGENTS_I18N: Record<"en" | "zh", SubagentsCopy> = {
     rolesEmpty: "No roles configured",
     untitledRole: "Untitled role",
     roleIncompleteBadge: "Incomplete",
+    roleDisabledBadge: "Disabled",
+    toggleRoleEnabledAria: (name) => `Enable role ${name}`,
+    rolesEnabledSummary: (enabled, total) => `${enabled} / ${total} enabled`,
     roleModelUnset: "No model",
     roleThinkingSummary: (label) => `Thinking ${label}`,
     roleNameLabel: "Name",
@@ -240,6 +246,9 @@ export const SUBAGENTS_I18N: Record<"en" | "zh", SubagentsCopy> = {
     rolesEmpty: "暂未配置角色",
     untitledRole: "未命名角色",
     roleIncompleteBadge: "待完善",
+    roleDisabledBadge: "已禁用",
+    toggleRoleEnabledAria: (name) => `启用角色 ${name}`,
+    rolesEnabledSummary: (enabled, total) => `已启用 ${enabled} / ${total}`,
     roleModelUnset: "未选模型",
     roleThinkingSummary: (label) => `思考 ${label}`,
     roleNameLabel: "名称",

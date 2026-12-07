@@ -279,6 +279,7 @@ export function SubagentsSettings({ active = true, workspaceCwd }: SubagentsSett
       appendSystemPrompt: "",
       model: "",
       thinkingLevel: "auto",
+      enabled: true,
     };
     setDraft((prev) => ({ ...prev, agents: [...prev.agents, nextRole] }));
     setConfirmDeleteUid(null);
@@ -465,6 +466,7 @@ export function SubagentsSettings({ active = true, workspaceCwd }: SubagentsSett
         appendSystemPrompt: role.appendSystemPrompt,
         model: canonicalModel,
         thinkingLevel,
+        enabled: role.enabled,
       };
     });
 

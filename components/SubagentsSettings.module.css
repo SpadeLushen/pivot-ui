@@ -150,6 +150,14 @@
   min-height: 30px;
 }
 
+.paneHeadTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
 .paneTitle {
   margin: 0;
   font-size: 15px;
@@ -332,6 +340,11 @@
   cursor: default;
 }
 
+.switch:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 76%, transparent);
+  outline-offset: 2px;
+}
+
 .stepper {
   display: inline-flex;
   align-items: center;
@@ -466,6 +479,15 @@
   background: var(--bg-hover);
 }
 
+.roleItemDisabled .roleItemMain {
+  opacity: 0.62;
+}
+
+.roleItemDisabled:hover .roleItemMain,
+.roleItemDisabled .roleItemMain:focus-visible {
+  opacity: 0.85;
+}
+
 .roleItemMain {
   flex: 1 1 auto;
   min-width: 0;
@@ -539,8 +561,12 @@
 .roleItemActions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.roleItemSwitch {
+  margin-right: 2px;
 }
 
 .roleItemChev {
@@ -611,10 +637,10 @@
   min-width: 0;
 }
 
-.roleDeleteConfirm {
+.roleEditorActions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
