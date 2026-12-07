@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowLeft, Check as CheckIcon, ChevronDown, Cpu, Eye, EyeOff, Plus, Search, X } from "lucide-react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
+import { ArrowLeft, Check as CheckIcon, Cpu, Eye, EyeOff, Plus, Search, X } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useDirectionalTransition } from "@/hooks/useDirectionalTransition";
 import { useBackdropDismiss } from "@/hooks/useBackdropDismiss";
@@ -10,7 +10,7 @@ import type { CatalogModelType, ModelTypeCounts } from "@/lib/model-catalog";
 import { ProviderModelCatalog } from "./ProviderModelCatalog";
 import { applyCatalogModel, withModelType, type ProviderCatalogModel } from "@/lib/provider-catalog";
 import { useProviderCatalog } from "@/hooks/useProviderCatalog";
-import pickerStyles from "./ModelIdPicker.module.css";
+import { ModelIdCombobox } from "./ModelIdCombobox";
 import { ProviderUpgradeNotice } from "./ProviderUpgradeNotice";
 import { MODEL_APIS, type SavedSamplingFields } from "@/lib/typed-model-config";
 // Color icons (have their own fill colors — no background needed)
@@ -178,10 +178,10 @@ const API_OPTIONS = ["openai-completions", "openai-responses", "anthropic-messag
 
 // ── Form field helpers ────────────────────────────────────────────────────────
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <label style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>{label}</label>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+      <label htmlFor={htmlFor} style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 500 }}>{label}</label>
       {children}
     </div>
   );
@@ -530,6 +530,7 @@ function ModelDetail({
   onDelete: () => void;
 }) {
   const { t } = useI18n();
+  const modelIdInputId = useId();
   const [testState, setTestState] = useState<ModelTestState>({ phase: "idle" });
   const [classifierInput, setClassifierInput] = useState("");
   const testRequestRef = useRef<AbortController | null>(null);
@@ -656,24 +657,18 @@ function ModelDetail({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <Field label="ID *">
-          <div className={catalog.length ? pickerStyles.field : undefined}>
-            <TextInput value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono />
-            {catalog.length > 0 && <div className={pickerStyles.button}>
-              <ChevronDown size={14} aria-hidden="true" />
-              <select aria-label={t("models.selectCatalogModel")} title={t("models.selectCatalogModel")} value=""
-                onChange={(event) => {
-                  const item = catalog[event.currentTarget.selectedIndex - 1];
-                  if (item) onChange(applyCatalogModel(model, item));
-                }}>
-                <option value="" disabled hidden>{t("models.selectCatalogModel")}</option>
-                {catalog.map((item, i) => <option key={i} value={i}>
-                  {item.name && item.name !== item.id ? `${item.id} · ${item.name}` : item.id}
-                </option>)}
-              </select>
-            </div>}
-          </div>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
+        <Field label="ID *" htmlFor={modelIdInputId}>
+          <ModelIdCombobox
+            id={modelIdInputId}
+            providerName={providerName}
+            modelType={modelType}
+            value={model.id}
+            catalog={catalog}
+            placeholder="model-id"
+            onChangeId={(v) => set("id", v)}
+            onSelectCatalogModel={(item) => onChange(applyCatalogModel(model, item))}
+          />
         </Field>
         <Field label="Name"><TextInput value={model.name ?? ""} onChange={(v) => set("name", v || undefined)} placeholder="Display name" /></Field>
       </div>
