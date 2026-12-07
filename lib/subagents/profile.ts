@@ -2,6 +2,8 @@ import { createAgentSessionServices, getAgentDir, SettingsManager, type InlineEx
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { enabledConfig, checkedRole, type Role } from "./config";
+import { configuredModelRefs } from "../model-catalog";
+import { roleModel } from "./role-model";
 import { extensionInventory } from "./extensions";
 import { readBuiltinSettings } from "../builtin-extension-settings";
 import { nativeMcpExtensions, nativeProjectTrusted } from "../native-mcp-runtime";
@@ -33,7 +35,16 @@ export async function childServices(cwd:string,profile:Profile) {
   const dir=getAgentDir(),settings=SettingsManager.create(cwd,dir);
   const trusted=nativeProjectTrusted(cwd,dir,settings);
   settings.setProjectTrusted(trusted);
-  const runtime=await createPivotModelRuntime({authPath:join(dir,"auth.json"),modelsPath:join(dir,"models.json")});
+  const modelsPath = join(dir, "models.json");
+  const runtime=await createPivotModelRuntime({authPath:join(dir,"auth.json"),modelsPath});
+  const { customChat } = await configuredModelRefs(modelsPath);
+  // The SDK looks up the selected model again after extension registration.
+  // Apply role defaults on each lookup, only on this child’s private runtime.
+  const lookup = runtime.getModel.bind(runtime);
+  runtime.getModel = (provider, id) => {
+    const model = lookup(provider, id);
+    return model && roleModel(model, customChat);
+  };
   const { builtins } = await readBuiltinSettings(cwd);
   const paths = [...profile.required.map(x => x.path),
     ...builtins.filter(b => b.configured).map(b => `builtin:${b.name}`)];

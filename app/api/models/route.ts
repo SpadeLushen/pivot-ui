@@ -6,7 +6,8 @@ import { loadModelsWithCache, type ModelsData } from "@/lib/models-cache";
 import { resolveEnabledModels, sdkInitialModel } from "@/lib/model-scope";
 import { modelCatalogRefreshStatus } from "@/lib/model-catalog-refresh";
 import { createPivotAgentSessionServices } from "@/lib/model-runtime";
-import { configuredNonChatRefs, modelIdentity, runtimeCatalog } from "@/lib/model-catalog";
+import { configuredModelRefs, modelIdentity, runtimeCatalog } from "@/lib/model-catalog";
+import { roleModel } from "@/lib/subagents/role-model";
 import { ModelConfigurationError } from "@/lib/typed-model-config";
 import type { ModelPickerEntry } from "@/lib/session-models";
 import { knownModelLimit, VIRTUAL_CHAT_API } from "@/lib/response-model";
@@ -29,12 +30,13 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   let modelList: ModelPickerEntry[] = [];
   let defaultModel: { provider: string; modelId: string } | null = null;
   const thinkingLevels: Record<string, string[]> = {};
+  const subagentThinkingLevelOverrides: Record<string, string[]> = {};
   const thinkingLevelMaps: Record<string, Record<string, string | null>> = {};
 
   const agentDir = getAgentDir();
   const services = await createPivotAgentSessionServices({ cwd, agentDir });
   const runtime = services.modelRuntime;
-  const excluded = await configuredNonChatRefs(join(agentDir, "models.json"));
+  const { excluded, customChat } = await configuredModelRefs(join(agentDir, "models.json"));
   const settings: SettingsManager = services.settingsManager;
   const patterns = settings.getEnabledModels();
   const scope = await resolveEnabledModels(runtime, patterns);
@@ -52,6 +54,8 @@ async function loadModels(cwd: string): Promise<ModelsData> {
     const key = `${m.provider}:${m.id}`;
     nameMap.set(key, m.name);
     thinkingLevels[key] = getSupportedThinkingLevels(m);
+    const forRole = roleModel(m, customChat);
+    if (forRole !== m) subagentThinkingLevelOverrides[key] = getSupportedThinkingLevels(forRole);
     if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
   }
 
@@ -68,7 +72,7 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   }
 
   return { typedCatalog, modelScopeDiagnostics: scope.diagnostics, catalogUnavailable: !!runtime.getError(),
-    ...(runtime.getError() ? { catalogError: "models.configurationInvalid" } : {}), models: Object.fromEntries(nameMap), modelList, defaultModel, defaultThinkingLevel, thinkingLevels, thinkingLevelMaps };
+    ...(runtime.getError() ? { catalogError: "models.configurationInvalid" } : {}), models: Object.fromEntries(nameMap), modelList, defaultModel, defaultThinkingLevel, thinkingLevels, thinkingLevelMaps, subagentThinkingLevelOverrides };
 }
 
 const EMPTY_MODELS: ModelsData = {

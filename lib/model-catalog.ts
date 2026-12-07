@@ -1,4 +1,5 @@
 import type { ModelType } from "@earendil-works/pi-ai";
+import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
 import { knownModelLimit, VIRTUAL_CHAT_API } from "./response-model";
@@ -20,20 +21,24 @@ export type ModelTypeCounts = Record<CatalogModelType, number>;
 export const modelIdentity = (type: CatalogModelType, provider: string, id: string) => JSON.stringify([type, provider, id]);
 
 /** models.json currently constructs chat entries, even for unknown type fields. */
-export async function configuredNonChatRefs(path: string): Promise<Set<string>> {
+export async function configuredModelRefs(path: string) {
+  const excluded = new Set<string>();
+  const customChat = new Set<string>();
+  const builtins = new Set<string>([...getBuiltinProviders(), "azure-openai-responses"]);
   try {
     const data = JSON.parse(await readFile(path, "utf8")) as { providers?: Record<string, { models?: { id?: string; type?: string }[] }> };
-    const types = new Map<string, string>();
     for (const [provider, config] of Object.entries(data.providers ?? {})) {
       for (const model of config.models ?? []) {
-        if (typeof model.id === "string") types.set(modelIdentity("chat", provider, model.id), model.type ?? "chat");
+        if (typeof model.id !== "string") continue;
+        const key = modelIdentity("chat", provider, model.id);
+        if ((model.type ?? "chat") !== "chat") excluded.add(key);
+        else if (!builtins.has(provider)) customChat.add(key);
       }
     }
-    return new Set([...types].filter(([, type]) => type !== "chat").map(([key]) => key));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set();
-    throw new Error("Unable to read model configuration");
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Unable to read model configuration");
   }
+  return { excluded, customChat };
 }
 
 /** Static DTO only. No request auth, OAuth refresh, or model call. */

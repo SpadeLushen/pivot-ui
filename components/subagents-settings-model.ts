@@ -198,8 +198,8 @@ export function extractModelsPayload(payload: unknown): {
   }
 
   const thinkingLevels: Record<string, string[]> = {};
-  const rawThinking = record.thinkingLevels;
-  if (rawThinking && typeof rawThinking === "object" && !Array.isArray(rawThinking)) {
+  for (const rawThinking of [record.thinkingLevels, record.subagentThinkingLevelOverrides]) {
+    if (!rawThinking || typeof rawThinking !== "object" || Array.isArray(rawThinking)) continue;
     for (const [key, value] of Object.entries(rawThinking as Record<string, unknown>)) {
       if (!Array.isArray(value)) continue;
       const levels = value.filter((lvl): lvl is string => typeof lvl === "string" && lvl.trim().length > 0);
