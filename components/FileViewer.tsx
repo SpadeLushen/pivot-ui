@@ -68,6 +68,7 @@ function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceS
       href={getFileApiUrl(filePath, "download", sourceSessionId)}
       download={getFileName(filePath)}
       title="Download file"
+      aria-label="Download file"
       style={{
         display: "flex",
         alignItems: "center",
@@ -85,6 +86,82 @@ function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceS
     >
       <Download size={11} strokeWidth={2.2} aria-hidden="true" />
     </a>
+  );
+}
+
+const FILE_VIEWER_BAR_STYLE = {
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap" as const,
+  columnGap: 10,
+  rowGap: 4,
+  padding: "4px 12px",
+  borderBottom: "1px solid var(--border)",
+  fontSize: 11,
+  color: "var(--text-dim)",
+  background: "var(--bg)",
+  flexShrink: 0,
+};
+
+const FILE_VIEWER_PATH_STYLE = {
+  fontFamily: "var(--font-mono)",
+  minWidth: 0,
+  flex: "1 1 120px",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap" as const,
+};
+
+const FILE_VIEWER_ACTIONS_STYLE = {
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap" as const,
+  justifyContent: "flex-end",
+  columnGap: 8,
+  rowGap: 4,
+  marginLeft: "auto",
+  maxWidth: "100%",
+};
+
+const FILE_VIEWER_SEGMENTED_GROUP_STYLE = {
+  display: "inline-flex",
+  flexShrink: 0,
+  borderRadius: 5,
+  overflow: "hidden",
+  border: "1px solid var(--border)",
+};
+
+const FILE_VIEWER_META_ITEM_STYLE = {
+  flexShrink: 0,
+  whiteSpace: "nowrap" as const,
+};
+
+function WatchBadge({ watching }: { watching: boolean }) {
+  return (
+    <span
+      title={watching ? "Live sync active" : "Not watching"}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        color: watching ? "#4ade80" : "var(--text-dim)",
+        flexShrink: 0,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: "50%",
+          background: watching ? "#4ade80" : "var(--border)",
+          display: "inline-block",
+          boxShadow: watching ? "0 0 4px #4ade80" : "none",
+          flexShrink: 0,
+        }}
+      />
+      {watching ? "live" : "static"}
+    </span>
   );
 }
 
@@ -142,42 +219,17 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={filePath}>
+      <div style={FILE_VIEWER_BAR_STYLE}>
+        <span style={FILE_VIEWER_PATH_STYLE} title={filePath}>
           {getRelativeFilePath(filePath, cwd)}
         </span>
-        <span style={{ marginLeft: "auto" }}>{ext || "image"}</span>
-        {naturalSize && <span>{naturalSize.w} × {naturalSize.h}</span>}
-        {formatSizeStr && <span>{formatSizeStr}</span>}
-        <span
-          title={watching ? "Live sync active" : "Not watching"}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "#4ade80" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+        <div style={FILE_VIEWER_ACTIONS_STYLE}>
+          <span style={FILE_VIEWER_META_ITEM_STYLE}>{ext || "image"}</span>
+          {naturalSize && <span style={FILE_VIEWER_META_ITEM_STYLE}>{naturalSize.w} × {naturalSize.h}</span>}
+          {formatSizeStr && <span style={FILE_VIEWER_META_ITEM_STYLE}>{formatSizeStr}</span>}
+          <WatchBadge watching={watching} />
+          <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+        </div>
       </div>
       <div
         style={{
@@ -274,42 +326,17 @@ function AudioViewer({ filePath, cwd, sourceSessionId }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={filePath}>
+      <div style={FILE_VIEWER_BAR_STYLE}>
+        <span style={FILE_VIEWER_PATH_STYLE} title={filePath}>
           {getRelativeFilePath(filePath, cwd)}
         </span>
-        <span style={{ marginLeft: "auto" }}>{ext || "audio"}</span>
-        {duration != null && <span>{formatDuration(duration)}</span>}
-        {size != null && <span>{formatSize(size)}</span>}
-        <span
-          title={watching ? "Live sync active" : "Not watching"}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "#4ade80" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+        <div style={FILE_VIEWER_ACTIONS_STYLE}>
+          <span style={FILE_VIEWER_META_ITEM_STYLE}>{ext || "audio"}</span>
+          {duration != null && <span style={FILE_VIEWER_META_ITEM_STYLE}>{formatDuration(duration)}</span>}
+          {size != null && <span style={FILE_VIEWER_META_ITEM_STYLE}>{formatSize(size)}</span>}
+          <WatchBadge watching={watching} />
+          <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+        </div>
       </div>
       <div
         style={{
@@ -408,41 +435,16 @@ function DocumentViewer({ filePath, cwd, sourceSessionId }: Props) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={filePath}>
+      <div style={FILE_VIEWER_BAR_STYLE}>
+        <span style={FILE_VIEWER_PATH_STYLE} title={filePath}>
           {getRelativeFilePath(filePath, cwd)}
         </span>
-        <span style={{ marginLeft: "auto" }}>{ext === "docx" ? "docx preview" : "pdf"}</span>
-        {size != null && <span>{formatSize(size)}</span>}
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
-        <span
-          title={watching ? "Live sync active" : "Not watching"}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)", flexShrink: 0 }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "#4ade80" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
+        <div style={FILE_VIEWER_ACTIONS_STYLE}>
+          <span style={FILE_VIEWER_META_ITEM_STYLE}>{ext === "docx" ? "docx preview" : "pdf"}</span>
+          {size != null && <span style={FILE_VIEWER_META_ITEM_STYLE}>{formatSize(size)}</span>}
+          <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+          <WatchBadge watching={watching} />
+        </div>
       </div>
       <div style={{ flex: 1, minHeight: 0, background: "var(--bg-panel)" }}>
         {error ? (
@@ -588,149 +590,141 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile }: Props) {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
       {/* Status bar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "4px 16px",
-          borderBottom: "1px solid var(--border)",
-          fontSize: 11,
-          color: "var(--text-dim)",
-          background: "var(--bg)",
-          flexShrink: 0,
-          overflowX: "auto",
-          overflowY: "hidden",
-          scrollbarGutter: "stable",
-          whiteSpace: "nowrap",
-        }}
-      >
-        <span style={{ fontFamily: "var(--font-mono)" }} title={filePath}>
+      <div style={FILE_VIEWER_BAR_STYLE}>
+        <span style={FILE_VIEWER_PATH_STYLE} title={filePath}>
           {getRelativeFilePath(filePath, cwd)}
         </span>
-        <span style={{ marginLeft: "auto" }}>{data.language}</span>
-        {viewMode === "source" && <span>{lines.length} lines</span>}
-        <span>{formatSize(data.size)}</span>
+        <div style={FILE_VIEWER_ACTIONS_STYLE}>
+          <span style={FILE_VIEWER_META_ITEM_STYLE}>{data.language}</span>
+          {viewMode === "source" && <span style={FILE_VIEWER_META_ITEM_STYLE}>{lines.length} lines</span>}
+          <span style={FILE_VIEWER_META_ITEM_STYLE}>{formatSize(data.size)}</span>
 
-        {/* Live watch indicator */}
-        <span
-          title={watching ? "Live sync active" : "Not watching"}
-          style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: watching ? "#4ade80" : "var(--border)",
-              display: "inline-block",
-              boxShadow: watching ? "0 0 4px #4ade80" : "none",
-            }}
-          />
-          {watching ? "live" : "static"}
-        </span>
+          {/* Live watch indicator */}
+          <WatchBadge watching={watching} />
 
-        {/* Diff / Source toggle — shown only when there are changes */}
-        {hasDiff && (
-          <div style={{ display: "flex", borderRadius: 5, overflow: "hidden", border: "1px solid var(--border)" }}>
-            <button
-              onClick={() => setViewMode("source")}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
-                background: viewMode === "source" ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: viewMode === "source" ? "var(--text)" : "var(--text-muted)",
-                fontWeight: viewMode === "source" ? 600 : 400,
-              }}
-            >
-              Source
-            </button>
-            <button
-              onClick={() => setViewMode("diff")}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
-                background: viewMode === "diff" ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: viewMode === "diff" ? "var(--text)" : "var(--text-muted)",
-                fontWeight: viewMode === "diff" ? 600 : 400,
-              }}
-            >
-              Diff {changeCount > 0 && <span style={{ color: "#4ade80", marginLeft: 2 }}>+{changeCount}</span>}
-            </button>
-          </div>
-        )}
+          {/* Diff / Source toggle — shown only when there are changes */}
+          {hasDiff && (
+            <div style={FILE_VIEWER_SEGMENTED_GROUP_STYLE} role="group" aria-label="View mode">
+              <button
+                type="button"
+                aria-pressed={viewMode === "source"}
+                onClick={() => setViewMode("source")}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: viewMode === "source" ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: viewMode === "source" ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: viewMode === "source" ? 600 : 400,
+                }}
+              >
+                Source
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "diff"}
+                onClick={() => setViewMode("diff")}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: viewMode === "diff" ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: viewMode === "diff" ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: viewMode === "diff" ? 600 : 400,
+                }}
+              >
+                Diff {changeCount > 0 && <span style={{ color: "#4ade80", marginLeft: 2 }}>+{changeCount}</span>}
+              </button>
+            </div>
+          )}
 
-        {/* Word wrap toggle */}
-        {viewMode === "source" && !previewMode && (
-          <button
-            onClick={() => setWrapLines((v) => !v)}
-            title={wrapLines ? "Disable word wrap" : "Enable word wrap"}
-            style={{
-              padding: "2px 8px", fontSize: 11, cursor: "pointer",
-              background: wrapLines ? "var(--bg-selected)" : "var(--bg-hover)",
-              color: wrapLines ? "var(--text)" : "var(--text-muted)",
-              border: "1px solid var(--border)", borderRadius: 5,
-              fontWeight: wrapLines ? 600 : 400,
-            }}
-          >
-            wrap
-          </button>
-        )}
+          {/* Word wrap toggle */}
+          {viewMode === "source" && !previewMode && (
+            <button
+              type="button"
+              aria-pressed={wrapLines}
+              onClick={() => setWrapLines((v) => !v)}
+              title={wrapLines ? "Disable word wrap" : "Enable word wrap"}
+              style={{
+                padding: "2px 8px", fontSize: 11, cursor: "pointer",
+                whiteSpace: "nowrap", flexShrink: 0,
+                background: wrapLines ? "var(--bg-selected)" : "var(--bg-hover)",
+                color: wrapLines ? "var(--text)" : "var(--text-muted)",
+                border: "1px solid var(--border)", borderRadius: 5,
+                fontWeight: wrapLines ? 600 : 400,
+              }}
+            >
+              wrap
+            </button>
+          )}
 
-        {/* HTML source/preview toggle */}
-        {isHtml && viewMode === "source" && (
-          <div style={{ display: "flex", borderRadius: 5, overflow: "hidden", border: "1px solid var(--border)" }}>
-            <button
-              onClick={() => setPreviewMode(false)}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
-                background: !previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: !previewMode ? "var(--text)" : "var(--text-muted)",
-                fontWeight: !previewMode ? 600 : 400,
-              }}
-            >
-              Code
-            </button>
-            <button
-              onClick={() => setPreviewMode(true)}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
-                background: previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: previewMode ? "var(--text)" : "var(--text-muted)",
-                fontWeight: previewMode ? 600 : 400,
-              }}
-            >
-              Preview
-            </button>
-          </div>
-        )}
+          {/* HTML source/preview toggle */}
+          {isHtml && viewMode === "source" && (
+            <div style={FILE_VIEWER_SEGMENTED_GROUP_STYLE} role="group" aria-label="HTML display mode">
+              <button
+                type="button"
+                aria-pressed={!previewMode}
+                onClick={() => setPreviewMode(false)}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: !previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: !previewMode ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: !previewMode ? 600 : 400,
+                }}
+              >
+                Code
+              </button>
+              <button
+                type="button"
+                aria-pressed={previewMode}
+                onClick={() => setPreviewMode(true)}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: previewMode ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: previewMode ? 600 : 400,
+                }}
+              >
+                Preview
+              </button>
+            </div>
+          )}
 
-        {/* Markdown preview/raw toggle */}
-        {isMarkdown && viewMode === "source" && (
-          <div style={{ display: "flex", borderRadius: 5, overflow: "hidden", border: "1px solid var(--border)" }}>
-            <button
-              onClick={() => setPreviewMode(true)}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
-                background: previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: previewMode ? "var(--text)" : "var(--text-muted)",
-                fontWeight: previewMode ? 600 : 400,
-              }}
-            >
-              Preview
-            </button>
-            <button
-              onClick={() => setPreviewMode(false)}
-              style={{
-                padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
-                background: !previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
-                color: !previewMode ? "var(--text)" : "var(--text-muted)",
-                fontWeight: !previewMode ? 600 : 400,
-              }}
-            >
-              Raw
-            </button>
-          </div>
-        )}
-        <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+          {/* Markdown preview/raw toggle */}
+          {isMarkdown && viewMode === "source" && (
+            <div style={FILE_VIEWER_SEGMENTED_GROUP_STYLE} role="group" aria-label="Markdown display mode">
+              <button
+                type="button"
+                aria-pressed={previewMode}
+                onClick={() => setPreviewMode(true)}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: previewMode ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: previewMode ? 600 : 400,
+                }}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                aria-pressed={!previewMode}
+                onClick={() => setPreviewMode(false)}
+                style={{
+                  padding: "2px 8px", fontSize: 11, border: "none", borderLeft: "1px solid var(--border)", cursor: "pointer",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                  background: !previewMode ? "var(--bg-selected)" : "var(--bg-hover)",
+                  color: !previewMode ? "var(--text)" : "var(--text-muted)",
+                  fontWeight: !previewMode ? 600 : 400,
+                }}
+              >
+                Raw
+              </button>
+            </div>
+          )}
+          <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
+        </div>
       </div>
 
       {/* Content area */}
