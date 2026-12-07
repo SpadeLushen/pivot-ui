@@ -90,6 +90,8 @@ interface ResourceLoaderLike {
 }
 
 interface ExtensionRunnerLike {
+  getCommand: AgentSession["extensionRunner"]["getCommand"];
+  createCommandContext: AgentSession["extensionRunner"]["createCommandContext"];
   createToolContext?: AgentSession["extensionRunner"]["createToolContext"];
   emit?(event: { type: "session_shutdown"; reason: "quit" }): Promise<unknown>;
   getRegisteredCommands(): Array<{
@@ -173,6 +175,8 @@ export interface AgentSessionLike {
     expandPromptTemplates?: boolean;
     preflightResult?: (disposition: InputDisposition) => void;
   }): Promise<void>;
+  waitForIdle(): Promise<void>;
+  sendUserMessage: AgentSession["sendUserMessage"];
   abort(): Promise<void>;
   setModel(model: ModelLike, options?: { persist?: boolean }): Promise<void>;
   navigateTree(targetId: string, options?: { summarize?: boolean }): Promise<NavigateTreeResult>;

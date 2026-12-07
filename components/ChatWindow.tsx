@@ -80,6 +80,8 @@ function phaseLabel(phase: AgentPhase): string {
 const CHAT_MINIMAP_WIDTH = 36;
 const CHAT_COLUMN_PADDING = 16;
 const CHAT_INPUT_RIGHT_PADDING = CHAT_COLUMN_PADDING + CHAT_MINIMAP_WIDTH;
+const SUBAGENT_MAIN_BUILTIN_SLASH_COMMANDS = ["reload", "name", "session", "copy"] as const;
+const SUBAGENT_EMBEDDED_BUILTIN_SLASH_COMMANDS = ["reload", "name", "copy"] as const;
 
 function hasFinalAssistantAnswer(message: AgentMessage): boolean {
   if (message.role !== "assistant") return false;
@@ -204,7 +206,7 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
     openRouterCatalog, modelCatalogError, modelScopeDiagnostics, modelsRefreshing, modelsRefreshError, refreshOpenRouterModels,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, selectedModelInfo, routedModel, selectionNotice, sessionStats,
-    slashCommands, slashCommandsLoading, queuedMessages,
+    slashCommands, slashCommandsLoading, slashCommandsError, queuedMessages,
     notices, dismissNotice, extensionDialog, extensionCustomUi, extensionInteraction, extensionInteractions, setExtensionInteractionValue,
     extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, addNotice,
     isAutoModelSelection,
@@ -324,6 +326,10 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
   const nonErrorNotices = notices.filter((notice) => notice.type !== "error");
   const latestErrorNotice = errorNotices[errorNotices.length - 1] ?? null;
 
+  const subagentBuiltinSlashCommands = session?.subagent
+    ? (onSessionStatsPanelOpen ? SUBAGENT_MAIN_BUILTIN_SLASH_COMMANDS : SUBAGENT_EMBEDDED_BUILTIN_SLASH_COMMANDS)
+    : undefined;
+
   const chatInputElement = (
     <ChatInput
       ref={chatInputRef}
@@ -331,7 +337,7 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
       onSend={handleSend}
       missingCwd={missingCwd}
       onAbort={handleAbort}
-      onInputActivity={prewarmForInput}
+      onInputActivity={session?.subagent ? undefined : prewarmForInput}
       onSteer={agentRunning && !session?.subagent ? handleSteer : undefined}
       onFollowUp={agentRunning ? handleFollowUp : undefined}
       onToggleQueuedMessage={agentRunning && !session?.subagent ? handleToggleQueuedMessage : undefined}
@@ -366,9 +372,12 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
       onRecallQueue={session?.subagent ? undefined : handleRecallQueue}
       slashCommands={slashCommands}
       slashCommandsLoading={slashCommandsLoading}
+      slashCommandsError={slashCommandsError}
+      slashEmptyMessage={session?.subagent ? t("slash.noSubagentCommands") : undefined}
       onLoadSlashCommands={loadSlashCommands}
       onLoadSlashArgumentCompletions={loadSlashArgumentCompletions}
-      onBuiltinCommand={session?.subagent ? undefined : handleBuiltinSlashCommand}
+      builtinSlashCommands={subagentBuiltinSlashCommands}
+      onBuiltinCommand={handleBuiltinSlashCommand}
       soundEnabled={soundEnabled}
       onSoundToggle={onSoundToggle}
       onAudioUnlock={unlockAudio}

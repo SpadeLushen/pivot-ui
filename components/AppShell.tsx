@@ -711,16 +711,18 @@ export function AppShell() {
   // (never fall back to a new-chat composer while restoring a specific session or when a parent is unavailable).
   const effectiveNewSessionCwd = restoreTarget ? null : (newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null));
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
-  const compactButtonDisabled = !selectedSession || (compactionState.isStreaming && !compactionState.isCompacting);
+  const compactButtonDisabled = !selectedSession || Boolean(selectedSession.subagent) || (compactionState.isStreaming && !compactionState.isCompacting);
   const compactButtonTitle = !selectedSession
     ? "Compact is available after the session is saved"
-    : compactionState.error
-      ?? (compactionState.isCompacting
-        ? t("chat.stopGeneration")
-        : compactionState.isStreaming ? "Compact is available after the agent finishes" : t("chat.compactContext"));
+    : selectedSession.subagent
+      ? t("chat.subagentCompactUnsupported")
+      : compactionState.error
+        ?? (compactionState.isCompacting
+          ? t("chat.stopGeneration")
+          : compactionState.isStreaming ? "Compact is available after the agent finishes" : t("chat.compactContext"));
   const handleCompactButtonClick = useCallback(() => {
     const controls = compactControlsRef.current;
-    if (!controls || !selectedSession) return;
+    if (!controls || !selectedSession || selectedSession.subagent) return;
     if (controls.isCompacting) controls.abort();
     else if (!controls.isStreaming) controls.compact();
   }, [selectedSession]);

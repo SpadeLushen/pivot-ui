@@ -5,14 +5,16 @@ import { startRpcSession, getRpcSession, type AgentSessionWrapper } from "../rpc
 import { listAllSessions, cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "../session-reader";
 import { persistEmptySession } from "../session-persistence";
 import { childIdentity, identityType, type Identity } from "./identity";
+import { resolveChildCommand, runChildCommand } from "./commands";
 import { checkedRole, enabledConfig } from "./config";
 
 export const key=(suffix:string)=>"pivot-subagents."+suffix;
 type State="starting"|"running"|"stopping"|"completed"|"failed"|"stopped"|"truncated"|"interrupted";
 interface Run {childId:string;parentSessionId:string;name:string;runId:string;state:State;stopReason?:string;messageId?:string;error?:string}
 type Images=Array<{type:"image";mimeType:string;data:string}>;
-interface Input {seq:number;text:string;parent:boolean;images?:Images;requestId?:string}
-interface Active {run:Run;queue:Input[];seq:number;sm:SessionManager;accepted:ReturnType<typeof Promise.withResolvers<void>>;done:ReturnType<typeof Promise.withResolvers<void>>;waiters:Set<()=>void>}
+type Acceptance = "started" | "handled";
+interface Input {seq:number;text:string;parent:boolean;images?:Images;requestId?:string;slash?:{expected?:string}}
+interface Active {run:Run;queue:Input[];seq:number;sm:SessionManager;accepted:ReturnType<typeof Promise.withResolvers<Acceptance>>;done:ReturnType<typeof Promise.withResolvers<void>>;waiters:Set<()=>void>}
 const g=globalThis as typeof globalThis & {__pivotChildRounds?:Map<string,Active>};
 // Only FIFO and round promises live here. There is no AgentSession outside the RPC registry.
 const rounds=g.__pivotChildRounds??=new Map<string,Active>();
@@ -26,39 +28,46 @@ export function rows<T>(entries:readonly {type:string}[],suffix:string):T[] {
 function capacity(parent:string,max:number) {
   if([...rounds.values()].filter(a=>a.run.parentSessionId===parent).length>=max)throw Error("capacity_exceeded");
 }
-function enqueue(a:Active,text:string,parent:boolean,images?:Images,requestId?:string) {
+type Submission = Omit<Input, "seq">;
+function enqueue(a:Active,input:Submission) {
+  const {text,parent,requestId}=input;
   if(a.run.state==="stopping")throw Error("child_stopping");
   const seq=++a.seq;
   journal(a.sm,"input",{runId:a.run.runId,seq,parent,requestId,...(parent?{text}:{})});
-  a.queue.push({seq,text,parent,images,requestId});getRpcSession(a.run.childId)?.notifyChildQueue();
+  a.queue.push({seq,...input});getRpcSession(a.run.childId)?.notifyChildQueue();
   return seq;
 }
-export function submitChild(sm:SessionManager,text:string,parent:boolean,images?:Images,requestId?:string,fresh=false) {
+export function priorChildReceipt(sm: SessionManager, requestId: string) {
+  const entries = sm.getEntries(), childId = sm.getSessionId();
+  const previous = rows<{runId:string;seq:number;requestId?:string}>(entries, "input").findLast(i => i.requestId === requestId);
+  if (!previous) return;
+  const {runId, seq} = previous;
+  const delivery = rows<{seq:number;status:string}>(entries, "delivery").findLast(d => d.seq === seq);
+  if (delivery?.status === "cancelled" || (!delivery && rounds.get(childId)?.run.runId !== runId)) {
+    throw Error("Previous submission was cancelled or interrupted");
+  }
+  const disposition = !delivery ? "queued" : delivery.status === "handled" ? "handled" : "started";
+  return {childId, runId, seq, disposition};
+}
+
+export function submitChild(sm:SessionManager,input:Submission,fresh=false) {
+  const {text,images}=input;
   if(typeof text!=="string"||(!text.trim()&&!images?.length))throw Error("empty_prompt");
   const id=sm.getSessionId(),old=rounds.get(id);
-  if(requestId) {
-    const entries=sm.getEntries();
-    const previous=rows<{runId:string;seq:number;requestId?:string}>(entries,"input").findLast(i=>i.requestId===requestId);
-    if(previous){
-      const delivery=rows<{seq:number;status:string}>(entries,"delivery").findLast(d=>d.seq===previous.seq);
-      if(delivery?.status==="cancelled"||(!delivery && old?.run.runId!==previous.runId))throw Error("Previous submission was cancelled or interrupted");
-      return Promise.resolve({childId:id,runId:previous.runId,seq:previous.seq,disposition:delivery?"started" as const:"queued" as const});
-    }
-  }
   if(old) {
-    const seq=enqueue(old,text,parent,images,requestId);
+    const seq=enqueue(old,input);
     return Promise.resolve({...old.run,seq,disposition:"queued" as const});
   }
   const identity=childIdentity(sm.getEntries()[0],id);
   if(!identity)throw Error("not_a_child");
   capacity(identity.parentSessionId,enabledConfig().maxConcurrent);
   const run:Run={childId:id,parentSessionId:identity.parentSessionId,name:identity.name,runId:randomUUID(),state:"starting"};
-  const a:Active={run,sm,queue:[],seq:rows<{seq:number}>(sm.getEntries(),"input").at(-1)?.seq??0,accepted:Promise.withResolvers<void>(),done:Promise.withResolvers<void>(),waiters:new Set()};
+  const a:Active={run,sm,queue:[],seq:rows<{seq:number}>(sm.getEntries(),"input").at(-1)?.seq??0,accepted:Promise.withResolvers<Acceptance>(),done:Promise.withResolvers<void>(),waiters:new Set()};
   journal(sm,"run",{...run});
-  const seq=enqueue(a,text,parent,images,requestId);
+  const seq=enqueue(a,input);
   rounds.set(id,a);
   void drive(a,fresh);
-  return a.accepted.promise.then(()=>({...run,seq,disposition:"started" as const}));
+  return a.accepted.promise.then(disposition=>({...run,seq,disposition}));
 }
 async function drive(a:Active,fresh:boolean) {
   const {sm,run}=a,id=run.childId;
@@ -70,26 +79,56 @@ async function drive(a:Active,fresh:boolean) {
     if(wrapper.inner.sessionManager!==sm)throw Error("child_writer_mismatch");
     if(run.stopReason){wrapper.abortChildInput();throw Error(run.stopReason);}
     await wrapper.prepareChildRun();
+    let recheckAfterCommand = false;
     for(;;){
       if(run.stopReason)throw Error(run.stopReason);
       item=a.queue.shift(); if(!item)break;
       wrapper.notifyChildQueue();
-      delivered=false;delete run.messageId;
+      delivered=false;
+      if (recheckAfterCommand) {
+        // Commands can change extension state; don't reuse the readiness
+        // decision from before the command for another input in this round.
+        await wrapper.prepareChildRun();
+        if (run.stopReason) throw Error(run.stopReason);
+        recheckAfterCommand = false;
+      }
       const start=sm.getEntries().length, current=item;
+      const extension = !current.parent && current.slash
+        ? resolveChildCommand(current.text, wrapper.inner, current.slash.expected) : undefined;
+      if (!extension) delete run.messageId;
+      let handled = false;
       const off=wrapper.inner.subscribe(e=>{
         if(e.type==="agent_start" && run.state==="stopping")void wrapper!.inner.abort();
-        if(e.type==="message_end" && e.message.role==="user"&&!delivered) queueMicrotask(()=>{
+        if(!extension && e.type==="message_end" && e.message.role==="user"&&!delivered) queueMicrotask(()=>{
           // SDK 1.7 emits message_end immediately before its synchronous append.
           if(!sm.getEntries().slice(start).some(e=>e.type==="message"&&e.message.role==="user"))return;
-          try {delivery(current,"delivered");delivered=true;if(run.state!=="stopping")run.state="running";a.accepted.resolve();}
+          try {delivery(current,"delivered");delivered=true;if(run.state!=="stopping")run.state="running";a.accepted.resolve("started");}
           catch(e){a.accepted.reject(e);wrapper?.abortChildInput();}
         });
       });
       try {
-        await wrapper.inner.prompt(item.text,{source:"rpc",images:item.images,expandPromptTemplates:false});
+        if (extension) {
+          run.state = "running";
+          await runChildCommand(wrapper.inner, extension, current.text);
+          if (wrapper.child?.guards.failure) throw Error(wrapper.child.guards.failure);
+          handled = true;
+          recheckAfterCommand = true;
+        } else {
+          await wrapper.inner.prompt(current.text, {source:"rpc",images:current.images,expandPromptTemplates:false,
+            preflightResult: disposition => { handled = !current.parent && disposition === "handled"; },
+          });
+        }
       } finally {off();}
       if(run.stopReason)throw Error(run.stopReason);
       const last=sm.getEntries().slice(start).findLast(e=>e.type==="message"&&e.message.role==="assistant");
+      if (handled && !delivered) {
+        delivery(current, "handled");
+        delivered = true;
+        a.accepted.resolve("handled");
+        // A dialog-only command neither needs a reply nor replaces the last
+        // assistant result from an earlier FIFO item in this round.
+        if (!last) { item = undefined; continue; }
+      }
       if(!delivered||last?.type!=="message"||last.message.role!=="assistant")throw Error("No finalized reply for this input");
       run.messageId=last.id;
       if(last.message.stopReason==="length"){run.state="truncated";run.stopReason="length";break;}
@@ -125,7 +164,7 @@ export function spawnChild(parent:SessionManager,name:string,title:string,text:s
   sm.appendSessionInfo(initialTitle);
   persistEmptySession(sm);
   cacheSessionPath(d.sessionId,sm.getSessionFile()!);invalidateSessionListCache(true);
-  return submitChild(sm,text,true,undefined,undefined,true)
+  return submitChild(sm,{text,parent:true},true)
     .then(receipt => ({...receipt, title: sm.getSessionName()}));
 }
 async function childEntries(parent:string,id:string) {
@@ -141,7 +180,7 @@ export async function sendChild(parent:string,id:string,text:string,title?:strin
   const {path,cwd}=await childEntries(parent,id);
   const a=rounds.get(id);
   const sm=a?.sm??(await startRpcSession(id,path,cwd??SessionManager.open(path).getCwd())).session.inner.sessionManager;
-  const receipt=submitChild(sm,text,true);
+  const receipt=submitChild(sm,{text,parent:true});
   const newTitle=title?.trim();
   // Apply titles in submission order, without waiting for a starting run's receipt.
   if(newTitle && newTitle!==sm.getSessionName()) {

@@ -357,6 +357,21 @@ function readCompactResult(result: unknown, reason: string): CompactResultInfo |
   return { reason, tokensBefore: r.tokensBefore, estimatedTokensAfter: r.estimatedTokensAfter };
 }
 
+const BUILTIN_SLASH_COMMANDS = new Set(["compact", "reload", "name", "session", "copy"]);
+
+function parseBuiltinSlashCommand(text: string): { commandName: string; args: string } | null {
+  if (!text.startsWith("/")) return null;
+  const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
+  if (!match) return null;
+  return { commandName: match[1], args: (match[2] ?? "").trim() };
+}
+
+function findExpectedExtensionCommand(text: string, commands: readonly SlashCommandInfo[]): string | undefined {
+  const parsed = parseBuiltinSlashCommand(text);
+  if (!parsed) return undefined;
+  return commands.find((cmd) => cmd.source === "extension" && cmd.name === parsed.commandName)?.name;
+}
+
 export type { ChatInputHandle } from "@/components/ChatInput";
 
 type ModelEntry = ModelPickerEntry;
@@ -388,6 +403,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const previousWorkspacePacks = useRef({ cwd: workspaceCwd, revision: -1 });
 
   const isNew = session === null && newSessionCwd !== null;
+  const isSubagent = Boolean(session?.subagent);
   const { preferences, refresh: refreshPreferences } = usePreferences();
   const { t } = useI18n();
   const preferencesRef = useRef(preferences);
@@ -448,7 +464,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [compactResult, setCompactResult] = useState<CompactResultInfo | null>(null);
   const [agentPhase, setAgentPhase] = useState<AgentPhase>(null);
   const [slashCommands, setSlashCommands] = useState<SlashCommandInfo[]>([]);
+  const slashCommandsRef = useRef<SlashCommandInfo[]>([]);
+  slashCommandsRef.current = slashCommands;
   const [slashCommandsLoading, setSlashCommandsLoading] = useState(false);
+  const [slashCommandsError, setSlashCommandsError] = useState<string | null>(null);
   const [noticeState, dispatchNotice] = useReducer(noticeReducer, { visible: [], pending: [] });
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
@@ -830,24 +849,37 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const sid = isNew ? await ensureNewSession() : sessionIdRef.current;
     if (inputEpochRef.current !== epoch) return [] as SlashCommandInfo[];
     if (!sid) {
+      slashCommandsRef.current = [];
       setSlashCommands([]);
+      setSlashCommandsError(null);
       return [] as SlashCommandInfo[];
     }
     setSlashCommandsLoading(true);
+    setSlashCommandsError(null);
     try {
       const data = await sendAgentCommand<SlashCommandsResponse>(sid, { type: "get_commands" });
       const commands = data?.commands ?? [];
       if (sessionIdRef.current !== sid || inputEpochRef.current !== epoch) return [] as SlashCommandInfo[];
+      slashCommandsRef.current = commands;
       setSlashCommands(commands);
       return commands;
     } catch (e) {
       console.error("Failed to load slash commands:", e);
-      if (sessionIdRef.current === sid && inputEpochRef.current === epoch) setSlashCommands([]);
+      if (sessionIdRef.current === sid && inputEpochRef.current === epoch) {
+        slashCommandsRef.current = [];
+        setSlashCommands([]);
+        if (MissingWorkingDirectoryError.matches(e)) {
+          setMissingCwd(true);
+          setSlashCommandsError(t("chat.missingWorkingDirectory"));
+        } else {
+          setSlashCommandsError(e instanceof Error ? e.message : String(e));
+        }
+      }
       return [] as SlashCommandInfo[];
     } finally {
       if (sessionIdRef.current === sid && inputEpochRef.current === epoch) setSlashCommandsLoading(false);
     }
-  }, [ensureNewSession, isNew]);
+  }, [ensureNewSession, isNew, t]);
 
   const loadSlashArgumentCompletions = useCallback(async (name: string, argumentPrefix: string) => {
     const sid = sessionIdRef.current;
@@ -946,7 +978,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [isNew, modelSelectionPending, ensureNewSession, connectEvents]);
 
   const prewarmForInput = useCallback(() => {
-    if (inputRequestRef.current || agentRunRef.current.running) return;
+    if (isSubagent || inputRequestRef.current || agentRunRef.current.running) return;
     const now = Date.now();
     if (now - lastPrewarmActivityRef.current < PREWARM_ACTIVITY_INTERVAL_MS) return;
     lastPrewarmActivityRef.current = now;
@@ -966,9 +998,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!state.running && inputEpochRef.current === epoch && sessionIdRef.current === sid
         && !inputRequestRef.current && !agentRunRef.current.running) void connectEvents(sid);
     }).catch((error) => console.warn("Failed to prewarm session:", error));
-  }, [isNew, ensureNewSession, connectEvents]);
+  }, [isNew, isSubagent, ensureNewSession, connectEvents]);
 
   useEffect(() => {
+    if (isSubagent) return;
     const onVisible = () => { if (document.visibilityState === "visible") prewarmForInput(); };
     window.addEventListener("focus", onVisible);
     window.addEventListener("online", onVisible);
@@ -978,7 +1011,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       window.removeEventListener("online", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [prewarmForInput]);
+  }, [isSubagent, prewarmForInput]);
 
   const addNotice = useCallback((notice: { id?: string; message: string; type?: NoticeType }) => {
     const message = notice.message.trim();
@@ -1026,6 +1059,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     previousWorkspacePacks.current = { cwd: workspaceCwd, revision: workspacePackRevision };
     if (prevPacksRefreshKeyRef.current === packsRefreshKey && !changed) return;
     prevPacksRefreshKeyRef.current = packsRefreshKey;
+    if (isSubagent) return;
     if (agentRunRef.current.requestPackReload() === "deferred") {
       addNotice({ type: "info", message: "Workspace Pack changes will take effect after the current run ends." });
       return;
@@ -1033,7 +1067,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     void ensurePackSkillsReloaded().catch((e) => {
       addNotice({ type: "error", message: `Failed to reload pack skills: ${String(e)}` });
     });
-  }, [packsRefreshKey, workspaceCwd, workspacePackRevision, agentRunning, addNotice, ensurePackSkillsReloaded]);
+  }, [packsRefreshKey, workspaceCwd, workspacePackRevision, agentRunning, isSubagent, addNotice, ensurePackSkillsReloaded]);
 
   useEffect(() => {
     if (agentRunning || inputPending || agentRunRef.current.running || !agentRunRef.current.hasPendingPackReload) return;
@@ -1562,9 +1596,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       await ensureEventsConnected(sid);
       if (!ownsRequest() || sessionIdRef.current !== sid) return false;
+      const expectedExtensionCommand = isSubagent && !attachments?.length
+        ? findExpectedExtensionCommand(trimmedMessage, slashCommandsRef.current)
+        : undefined;
       const receipt = readInputReceipt(await sendAgentCommand(sid, {
         type: "prompt", requestId, message: fullMessage, thinkingSelection,
         ...(piImages.length ? { images: piImages } : {}),
+        ...(isSubagent && attachments?.length ? { literalInput: true } : {}),
+        ...(expectedExtensionCommand ? { expectedExtensionCommand } : {}),
       }));
       if (!ownsRequest() || sessionIdRef.current !== sid) return true;
       if (receipt?.thinkingPreferenceError) addNotice({ type: "warning", message: t(receipt.thinkingPreferenceError) });
@@ -1605,7 +1644,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setInputSending(false);
       }
     }
-  }, [beginNested, displayModel, thinkingLevel, isNew, newSessionModel, ensureNewSession, ensureEventsConnected, notifyUserMessageSent,
+  }, [beginNested, displayModel, thinkingLevel, isNew, isSubagent, newSessionModel, ensureNewSession, ensureEventsConnected, notifyUserMessageSent,
     reconcileAgentState, waitForPromptSettlement, addNotice, dismissErrorNotices, reportInputRejection,
     ensurePackSkillsReloaded, prepareAttachments, t]);
 
@@ -1796,16 +1835,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const { refresh: refreshOpenRouterModels, refreshing: modelsRefreshing, refreshError: modelsRefreshError } =
     useModelCatalogRefresh("openrouter", workspaceCwd ?? undefined, loadModels);
 
-  const handleBuiltinSlashCommand = useCallback(async (text: string): Promise<BuiltinSlashCommandResult> => {
-    if (!text.startsWith("/")) return { handled: false };
-    const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
-    if (!match) return { handled: false };
+  const subagentBuiltinBusyError = useCallback((commandName: string): string => {
+    if (commandName === "compact") return t("chat.subagentCompactUnsupported");
+    if (commandName === "session" && !onSessionStatsPanelOpen) return t("chat.sessionStatsUnavailable");
+    if (commandName === "reload") return t("chat.subagentReloadWhileRunning");
+    return t("chat.subagentBuiltinWhileRunning", { command: `/${commandName}` });
+  }, [onSessionStatsPanelOpen, t]);
 
-    const [, commandName, rawArgs = ""] = match;
-    if (!["compact", "reload", "name", "session", "copy"].includes(commandName)) return { handled: false };
-    const args = rawArgs.trim();
-    dismissErrorNotices();
-    setRetryInfo(null);
+  const handleBuiltinSlashCommand = useCallback(async (text: string): Promise<BuiltinSlashCommandResult> => {
+    const parsed = parseBuiltinSlashCommand(text.trim());
+    if (!parsed) return { handled: false };
+
+    const { commandName, args } = parsed;
+    if (!BUILTIN_SLASH_COMMANDS.has(commandName)) return { handled: false };
     const complete = (result: BuiltinSlashCommandResult): BuiltinSlashCommandResult => {
       if (!result.handled) return result;
       if (result.error) {
@@ -1815,6 +1857,24 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       return result;
     };
+
+    if (isSubagent) {
+      if (commandName === "compact") {
+        dismissErrorNotices();
+        return complete({ handled: true, error: t("chat.subagentCompactUnsupported") });
+      }
+      if (commandName === "session" && !onSessionStatsPanelOpen) {
+        dismissErrorNotices();
+        return complete({ handled: true, error: t("chat.sessionStatsUnavailable") });
+      }
+      if (agentRunning || agentRunRef.current.running || isCompacting) {
+        dismissErrorNotices();
+        return complete({ handled: true, error: subagentBuiltinBusyError(commandName) });
+      }
+    }
+
+    dismissErrorNotices();
+    setRetryInfo(null);
 
     try {
       const sid = isNew ? await ensureNewSession() : sessionIdRef.current;
@@ -1836,9 +1896,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         case "reload": {
           if (!sid) return complete({ handled: true, error: "No active session to reload" });
           await sendAgentCommand(sid, { type: "reload" });
+          if (isSubagent) {
+            slashCommandsRef.current = [];
+            setSlashCommands([]);
+            setSlashCommandsError(null);
+          }
           await Promise.all([
             loadSession(sid, false, true),
-            loadSlashCommands(),
+            ...(isSubagent ? [] : [loadSlashCommands()]),
             loadModels(),
           ]);
           return complete({ handled: true, message: "Reloaded session resources" });
@@ -1848,6 +1913,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (!sid) return complete({ handled: true, error: "No active session to name" });
           if (!args) return complete({ handled: true, error: "Usage: /name <name>" });
           await sendAgentCommand(sid, { type: "set_session_name", name: args });
+          onSessionNameChange?.(sid, args);
           await loadSession(sid);
           promoteNewSession();
           return complete({ handled: true, message: `Session renamed to ${args}` });
@@ -1855,8 +1921,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
         case "session": {
           if (!sid) return complete({ handled: true, error: "No active session" });
+          if (!onSessionStatsPanelOpen) return complete({ handled: true, error: t("chat.sessionStatsUnavailable") });
           refreshSessionStats();
-          onSessionStatsPanelOpen?.();
+          onSessionStatsPanelOpen();
           return complete({ handled: true, action: "openSessionStats" });
         }
 
@@ -1877,17 +1944,35 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setMissingCwd(true);
         return { handled: true, error: t("chat.missingWorkingDirectory") };
       }
+      if (isSubagent && commandName === "reload" && e instanceof Error && e.message === "Agent is already running") {
+        const sid = sessionIdRef.current;
+        if (sid) void reconcileAgentState(sid, true);
+        return complete({ handled: true, error: t("chat.subagentReloadWhileRunning") });
+      }
       return complete({ handled: true, error: e instanceof Error ? e.message : String(e) });
     } finally {
       if (commandName === "compact") setIsCompacting(false);
     }
-  }, [addNotice, dismissErrorNotices, ensureNewSession, isNew, isCompacting, loadModels, loadSession, loadSlashCommands, promoteNewSession, onSessionStatsPanelOpen, refreshSessionStats, t]);
+  }, [addNotice, agentRunning, dismissErrorNotices, ensureNewSession, isNew, isSubagent, isCompacting, loadModels, loadSession, loadSlashCommands, onSessionNameChange, promoteNewSession, onSessionStatsPanelOpen, reconcileAgentState, refreshSessionStats, subagentBuiltinBusyError, t]);
 
   // Queued (undelivered) messages live in the queue panel only; the chat gets
   // the real user message when pi delivers it (user message_end event). An
   // optimistic chat bubble here would duplicate the queue panel and turn into
   // a ghost message if the queue is recalled.
   const submitQueuedInput = useCallback(async (command: Record<string, unknown>) => {
+    let expectedExtensionCommand: string | undefined;
+    if (isSubagent && typeof command.message === "string") {
+      const trimmed = command.message.trim();
+      const parsed = parseBuiltinSlashCommand(trimmed);
+      if (parsed && BUILTIN_SLASH_COMMANDS.has(parsed.commandName)) {
+        dismissErrorNotices();
+        addNotice({ type: "error", message: subagentBuiltinBusyError(parsed.commandName) });
+        return false;
+      }
+      if (!command.literalInput && !(Array.isArray(command.images) && command.images.length > 0)) {
+        expectedExtensionCommand = findExpectedExtensionCommand(trimmed, slashCommandsRef.current);
+      }
+    }
     const sid = sessionIdRef.current;
     if (!sid || inputRequestRef.current) return false;
     const thinkingSelection = displayModel ? { modelId: displayModel.modelId, level: thinkingLevel } : undefined;
@@ -1898,7 +1983,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     dismissErrorNotices();
     setRetryInfo(null);
     try {
-      const receipt = readInputReceipt(await sendAgentCommand(sid, { ...command, requestId, thinkingSelection }));
+      const receipt = readInputReceipt(await sendAgentCommand(sid, {
+        ...command,
+        ...(expectedExtensionCommand ? { expectedExtensionCommand } : {}),
+        requestId,
+        thinkingSelection,
+      }));
       if (inputEpochRef.current !== epoch || sessionIdRef.current !== sid) return true;
       if (receipt?.thinkingPreferenceError) addNotice({ type: "warning", message: t(receipt.thinkingPreferenceError) });
       if (receipt?.disposition === "started") activePromptRequestIdRef.current = requestId;
@@ -1920,7 +2010,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setInputSending(false);
       }
     }
-  }, [addNotice, dismissErrorNotices, displayModel, thinkingLevel, loadSession, notifyUserMessageSent, reconcileAgentState, reportInputRejection, t]);
+  }, [addNotice, dismissErrorNotices, displayModel, isSubagent, subagentBuiltinBusyError, thinkingLevel, loadSession, notifyUserMessageSent, reconcileAgentState, reportInputRejection, t]);
 
   const handleSteer = useCallback((message: string) => submitQueuedInput({
     type: "steer", message,
@@ -2139,7 +2229,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     openRouterCatalog, modelCatalogError, modelScopeDiagnostics, modelsRefreshing, modelsRefreshError, refreshOpenRouterModels,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, selectedModelInfo, routedModel: routedModelInfo, selectionNotice, sessionStats,
-    slashCommands, slashCommandsLoading, queuedMessages,
+    slashCommands, slashCommandsLoading, slashCommandsError, queuedMessages,
     notices: noticeState.visible, dismissNotice, extensionDialog, extensionCustomUi, extensionInteraction,
     extensionInteractions, setExtensionInteractionValue, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
     isAutoModelSelection: isNew && newSessionModel === null,

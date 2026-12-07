@@ -5,10 +5,11 @@ import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@e
 import { bindModelHttpTransport } from "./model-http-transport";
 import { httpSettingsRevision } from "./model-http-settings";
 import { subscribeIdlePolicy } from "./preferences";
+import { resolveChildCommand, composerCommands } from "./subagents/commands";
 import { childIdentity } from "./subagents/identity";
 import { roleSnapshot, childProfile, childServices, type ChildServices } from "./subagents/profile";
 import { parentTools, inbox } from "./subagents/tools";
-import { busyChild, queuedChild, submitChild, stopChild } from "./subagents/runs";
+import { busyChild, priorChildReceipt, queuedChild, submitChild, stopChild } from "./subagents/runs";
 import { randomUUID } from "crypto";
 import { MissingWorkingDirectoryError } from "./missing-working-directory";
 import { sessionDirectoryMissing } from "./session-working-directory";
@@ -254,6 +255,12 @@ export class AgentSessionWrapper {
     activateAllSessionTools(this.inner);
     await this.child.prepare(this.inner,roleSnapshot(this.inner.sessionManager));
     this.resetIdleTimer();notifyRunningChange();
+  }
+  async finishChildReload() {
+    await this.waitForExtensionsBound();
+    if (this.child?.guards.failure) throw new Error(this.child.guards.failure);
+    if (!this.isAlive()) throw new Error("Child session closed during reload");
+    return { success: true };
   }
   childSettled(error?:string) {
     this.notifyChildQueue();
@@ -713,12 +720,22 @@ export class AgentSessionWrapper {
     if(this.child){
       if(["prompt","steer","follow_up"].includes(type)){
         requireWorkingDirectory(this.inner.sessionManager.getCwd());
-        return submitChild(this.inner.sessionManager,command.message as string,false,command.images as Parameters<typeof submitChild>[3],command.requestId as string|undefined);
+        const requestId = typeof command.requestId === "string" ? command.requestId : undefined;
+        const prior = requestId && priorChildReceipt(this.inner.sessionManager, requestId);
+        if (prior) return prior;
+        const message = command.message as string;
+        const images = command.images as Parameters<typeof submitChild>[1]["images"];
+        const slash = typeof message === "string" && message.startsWith("/") && !images?.length && !command.literalInput
+          ? { expected: typeof command.expectedExtensionCommand === "string" ? command.expectedExtensionCommand : undefined }
+          : undefined;
+        // Pin a live registration while queued. On cold start, session_start
+        // can still register commands; resolve after binding in the FIFO.
+        if (slash && this.extensionsBound) slash.expected = resolveChildCommand(message, this.inner, slash.expected)?.invocationName;
+        return submitChild(this.inner.sessionManager, { text: message, parent: false, images, slash, requestId });
       }
       if(type==="abort"){await stopChild(this.sessionId,"user_stop");return null;}
-      if(type==="get_commands")return {commands:[]};
       if(type==="reload_workspace_packs")return {};
-      if(!["get_state","get_tools","get_session_stats","get_last_assistant_text","get_extension_ui","extension_ui_response","extension_ui_input","set_session_name","get_command_completions","fork"].includes(type))throw Error("Command unavailable in a role-bound child session");
+      if(!["get_state","get_tools","get_session_stats","get_last_assistant_text","get_extension_ui","extension_ui_response","extension_ui_input","set_session_name","get_commands","get_command_completions","fork"].includes(type))throw Error("Command unavailable in a role-bound child session");
     }
     if (type === "prompt" || type === "steer" || type === "follow_up") {
       requireWorkingDirectory(this.inner.sessionManager.getCwd());
@@ -1060,6 +1077,7 @@ export class AgentSessionWrapper {
       case "get_commands": {
         const commands: (SlashCommandInfo & { hasArgumentCompletions?: boolean })[] = [];
         for (const registered of this.inner.extensionRunner.getRegisteredCommands()) {
+          if (this.child && composerCommands.has(registered.invocationName)) continue;
           commands.push({
             name: registered.invocationName,
             description: registered.description,
@@ -1068,6 +1086,7 @@ export class AgentSessionWrapper {
             hasArgumentCompletions: typeof registered.getArgumentCompletions === "function",
           });
         }
+        if (this.child) return { commands };
         for (const template of this.inner.promptTemplates) {
           commands.push({
             name: template.name,
@@ -1093,6 +1112,7 @@ export class AgentSessionWrapper {
         if (typeof command.name !== "string" || typeof command.argumentPrefix !== "string") {
           throw new Error("Invalid command completion request");
         }
+        if (this.child && composerCommands.has(command.name)) return { items: [] };
         const registered = this.inner.extensionRunner.getRegisteredCommands()
           .find((item) => item.invocationName === command.name);
         const items = await registered?.getArgumentCompletions?.(command.argumentPrefix);
@@ -1580,6 +1600,7 @@ export class AgentSessionWrapper {
       newSession: async () => ({ cancelled: true }),
       fork: async () => ({ cancelled: true }),
       navigateTree: async (targetId, options) => {
+        if (this.child) return { cancelled: true };
         const result = await this.inner.navigateTree(targetId, { summarize: options?.summarize });
         return { cancelled: result.cancelled };
       },

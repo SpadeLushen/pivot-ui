@@ -69,8 +69,11 @@ export interface Props {
   enterBehavior?: EnterBehavior;
   slashCommands?: SlashCommandInfo[];
   slashCommandsLoading?: boolean;
+  slashCommandsError?: string | null;
+  slashEmptyMessage?: string;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onLoadSlashArgumentCompletions?: (name: string, prefix: string) => Promise<SlashArgumentCompletion[]>;
+  builtinSlashCommands?: readonly BuiltinSlashCommandName[];
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
   soundEnabled?: boolean;
   onSoundToggle?: () => void;
@@ -148,8 +151,10 @@ function formatTokenCount(tokens: number): string {
   return tokens.toLocaleString();
 }
 
+export type BuiltinSlashCommandName = "compact" | "reload" | "name" | "session" | "copy";
+
 type SlashCommandPaletteItem = (SlashCommandInfo | {
-  name: string;
+  name: BuiltinSlashCommandName;
   description: string;
   source: "builtin";
 }) & { argumentCompletion?: SlashArgumentCompletion };
@@ -268,8 +273,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onRefreshModels, modelsRefreshing = false, modelsRefreshError, modelCatalogError, modelScopeDiagnostics = [], openRouterCatalog,
   thinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   retryInfo, errorNotice, onDismissError, queuedMessages, onRecallQueue, onToggleQueuedMessage, enterBehavior = "followUp",
-  slashCommands, slashCommandsLoading, onLoadSlashCommands, onLoadSlashArgumentCompletions,
-  onBuiltinCommand,
+  slashCommands, slashCommandsLoading, slashCommandsError, slashEmptyMessage, onLoadSlashCommands, onLoadSlashArgumentCompletions,
+  builtinSlashCommands, onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
   onNotice,
@@ -296,6 +301,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     draftKey ? getDraft(draftKey)?.attachments.map(draftToAttachment) ?? [] : []
   ));
   const [maxAttachmentBytes, setMaxAttachmentBytes] = useState(DEFAULT_MAX_ATTACHMENT_BYTES);
+  const [slashInteractive, setSlashInteractive] = useState(false);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashArgumentResult, setSlashArgumentResult] = useState<{
@@ -589,6 +595,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     valueRef.current = "";
     attachmentsRef.current = [];
     setValue("");
+    setSlashInteractive(false);
     setAtQuery(null);
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
@@ -627,6 +634,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     const draft = draftKey ? getDraft(draftKey) : null;
     draftKeyRef.current = draftKey;
     setValue(draft?.value ?? "");
+    setSlashInteractive(false);
+    setSlashMenuOpen(false);
+    slashCommandsRequestedRef.current = false;
+    slashAcceptedValueRef.current = null;
     setAtQuery(null);
     setAttachments((prev) => {
       prev.forEach(revokeAttachmentPreview);
@@ -707,10 +718,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     }
   }, [value, attachments, canSend, isStreaming, onBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
-  const slashNameQuery = value.startsWith("/") && !/\s/.test(value.slice(1))
+  const slashNameQuery = slashInteractive && value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
     : null;
-  const slashArgumentMatch = /^\/(\S+) ([^\r\n]*)$/.exec(value);
+  const slashArgumentMatch = slashInteractive ? /^\/(\S+) ([^\r\n]*)$/.exec(value) : null;
   const slashArgumentCommand = onLoadSlashArgumentCompletions && slashArgumentMatch
     ? slashCommands?.find((command) => command.source === "extension"
       && command.name === slashArgumentMatch[1] && command.hasArgumentCompletions)
@@ -739,6 +750,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     return () => { cancelled = true; clearTimeout(timer); };
   }, [suspended, slashArgumentName, slashArgumentPrefix, value, draftKey, cwd, onLoadSlashArgumentCompletions, slashCommands]);
 
+  const allowedBuiltinSlashCommands = useMemo(() => {
+    if (!onBuiltinCommand) return [];
+    if (!builtinSlashCommands) return BUILTIN_SLASH_COMMANDS;
+    const allowed = new Set<string>(builtinSlashCommands);
+    return BUILTIN_SLASH_COMMANDS.filter((command) => allowed.has(command.name));
+  }, [onBuiltinCommand, builtinSlashCommands]);
+
   const filteredSlashCommands: SlashCommandPaletteItem[] = (() => {
     if (slashQuery === null) return [];
     if (slashArgumentName) {
@@ -749,7 +767,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         argumentCompletion: item,
       }));
     }
-    const commands = [...(isStreaming ? [] : BUILTIN_SLASH_COMMANDS), ...(slashCommands ?? [])];
+    const commands = [
+      ...(isStreaming ? [] : allowedBuiltinSlashCommands),
+      ...(slashCommands ?? []),
+    ];
     return [...commands]
       .filter((command) => {
         const name = command.name.toLowerCase();
@@ -1561,12 +1582,19 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                 <span style={{ fontFamily: "var(--font-mono)" }}>Tab / Enter</span>
               </div>
               <div style={{ maxHeight: "calc(min(56vh, 460px) - 34px)", overflowY: "auto", padding: 10 }}>
-                {!slashSuggestionsLoading && filteredSlashCommands.length === 0 ? (
-                  <div style={{ padding: "2px 2px 4px", fontSize: 12, color: "var(--text-dim)" }}>
-                    {slashArgumentName
-                      ? t(currentArgumentResult?.error ? "slash.argumentsError" : "slash.noArguments")
-                      : "No extension, prompt, or skill commands found"}
+                {!slashArgumentName && !slashCommandsLoading && slashCommandsError && (
+                  <div role="alert" style={{ padding: "2px 2px 8px", fontSize: 12, color: "#dc2626" }}>
+                    {t("slash.commandsError")}: {slashCommandsError}
                   </div>
+                )}
+                {!slashSuggestionsLoading && filteredSlashCommands.length === 0 ? (
+                  (!slashCommandsError || slashArgumentName) && (
+                    <div style={{ padding: "2px 2px 4px", fontSize: 12, color: "var(--text-dim)" }}>
+                      {slashArgumentName
+                        ? t(currentArgumentResult?.error ? "slash.argumentsError" : "slash.noArguments")
+                        : slashEmptyMessage ?? "No extension, prompt, or skill commands found"}
+                    </div>
+                  )
                 ) : (
                   groupedSlashCommands.map((group) => (
                     <section key={group.source} style={{ marginBottom: 12 }}>
@@ -1783,6 +1811,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               onInputActivity?.();
               valueRef.current = e.target.value;
               setValue(e.target.value);
+              setSlashInteractive(e.target.value.startsWith("/"));
               updateAtQuery(e.target.value, e.target.selectionStart);
             }}
             onSelect={(e) => {
