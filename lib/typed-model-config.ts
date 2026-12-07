@@ -91,12 +91,23 @@ export function validateModelConfiguration(value: unknown): asserts value is Mod
   }
 }
 
+// SDK chat definitions may omit cost, but a present cost needs all four base rates.
+// Provider catalogs and the price editor can supply only a subset.
+function completeChatCost(model: SavedModel): SavedModel {
+  if (!model.cost) return model;
+  const { cost, ...definition } = model;
+  if (Object.values(cost).every((value) => value === undefined)) return definition;
+  return { ...definition, cost: { ...cost, input: cost.input ?? 0, output: cost.output ?? 0,
+    cacheRead: cost.cacheRead ?? 0, cacheWrite: cost.cacheWrite ?? 0 } };
+}
+
 export function splitModelConfiguration(config: ModelConfiguration) {
   const typed: TypedConfiguration = { version: 2, providers: {} };
   const providers = Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) => {
     const nonChat = (provider.models ?? []).filter((model) => (model.type ?? "chat") !== "chat");
     if (nonChat.length) Object.defineProperty(typed.providers, name, { value: { models: nonChat }, enumerable: true });
-    return [name, { ...provider, ...(provider.models ? { models: provider.models.filter((model) => (model.type ?? "chat") === "chat") } : {}) }];
+    const chatModels = provider.models?.filter((model) => (model.type ?? "chat") === "chat").map(completeChatCost);
+    return [name, { ...provider, ...(chatModels && { models: chatModels }) }];
   }));
   return { chat: { ...config, providers }, typed };
 }
