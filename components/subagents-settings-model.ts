@@ -390,6 +390,22 @@ export function validateDraft(
   return result;
 }
 
+function parseNpmPackageName(source: string): string {
+  if (!source.startsWith("npm:")) return "";
+  const spec = source.slice(4).trim();
+  if (!spec) return "";
+  if (spec.startsWith("@")) {
+    const slashIndex = spec.indexOf("/");
+    if (slashIndex <= 1) return "";
+    if (spec.slice(1, slashIndex).includes("@")) return "";
+    const atIndex = spec.indexOf("@", slashIndex + 1);
+    const pkg = (atIndex > 0 ? spec.slice(0, atIndex) : spec).trim();
+    return pkg.length > slashIndex + 1 ? pkg : "";
+  }
+  const atIndex = spec.indexOf("@");
+  return (atIndex >= 0 ? spec.slice(0, atIndex) : spec).trim();
+}
+
 function parseExtensionId(id: string, copy: SubagentsCopy): { name: string; scope: string; source: string; path: string } {
   try {
     const parsed: unknown = JSON.parse(id);
@@ -405,6 +421,8 @@ function parseExtensionId(id: string, copy: SubagentsCopy): { name: string; scop
             ? copy.workspaceScope
             : "";
 
+      const npmPackageName = parseNpmPackageName(rawSource);
+
       const parts = entryPath.split(/[\\/]/).filter(Boolean);
       const last = parts.at(-1) ?? "";
       const prev = parts.length >= 2 ? parts[parts.length - 2] : "";
@@ -418,7 +436,7 @@ function parseExtensionId(id: string, copy: SubagentsCopy): { name: string; scop
           : entryPath;
 
       return {
-        name: nameFromPath || rawSource || copy.extensionsUninstalled,
+        name: npmPackageName || nameFromPath || rawSource || copy.extensionsUninstalled,
         scope,
         source,
         path: entryPath,
@@ -426,6 +444,17 @@ function parseExtensionId(id: string, copy: SubagentsCopy): { name: string; scop
     }
   } catch {
     // Non-JSON legacy or malformed IDs should never render raw JSON brackets.
+  }
+
+  const trimmedId = id.trim();
+  const fallbackNpmName = parseNpmPackageName(trimmedId);
+  if (fallbackNpmName) {
+    return {
+      name: fallbackNpmName,
+      scope: "",
+      source: trimmedId,
+      path: "",
+    };
   }
 
   const fallbackName = id
