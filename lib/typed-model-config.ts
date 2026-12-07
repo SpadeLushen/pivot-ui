@@ -3,7 +3,7 @@ import type { ModelType } from "@earendil-works/pi-ai";
 export const MODEL_APIS = {
   chat: ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"],
   classifier: ["typesafe-system-one", "openai-decisions", "cloudflare-workers-ai-system-one", "llama-cpp-classify", "pi-decision"],
-  image: ["openrouter-images", "pi-image"],
+  image: ["openrouter-chat-images", "openrouter-images", "pi-image"],
 } as const;
 /** Opaque, hand-edited JSON: preserve unknown keys, nulls and future thinking levels.
  * These fields are carried through editing/storage, never normalized by the UI.
@@ -37,7 +37,7 @@ export interface ModelConfiguration {
   providers?: Record<string, SavedProvider>;
 }
 export interface TypedConfiguration {
-  version: 1;
+  version: 2;
   providers: Record<string, { models: SavedModel[] }>;
 }
 export class ModelConfigurationError extends Error {}
@@ -92,7 +92,7 @@ export function validateModelConfiguration(value: unknown): asserts value is Mod
 }
 
 export function splitModelConfiguration(config: ModelConfiguration) {
-  const typed: TypedConfiguration = { version: 1, providers: {} };
+  const typed: TypedConfiguration = { version: 2, providers: {} };
   const providers = Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) => {
     const nonChat = (provider.models ?? []).filter((model) => (model.type ?? "chat") !== "chat");
     if (nonChat.length) Object.defineProperty(typed.providers, name, { value: { models: nonChat }, enumerable: true });

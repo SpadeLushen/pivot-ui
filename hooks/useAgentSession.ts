@@ -1295,11 +1295,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       }
       case "connected":
-        refreshSessionStats(); // A warm may have been recorded while SSE was disconnected.
+        refreshSessionStats(); // Usage may have been recorded while SSE was disconnected.
         break;
       case "entry_appended": {
-        const entry = event.entry as { type?: string; kind?: string } | undefined;
-        if (entry?.type === "usage" && entry.kind === "cache_warm") refreshSessionStats();
+        const entry = event.entry as { type?: string } | undefined;
+        if (entry?.type === "usage") refreshSessionStats();
         break;
       }
       case "turn_end":

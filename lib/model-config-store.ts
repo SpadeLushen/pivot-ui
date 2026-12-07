@@ -41,12 +41,16 @@ export async function readModelConfigUnlocked(path: string): Promise<ModelConfig
     const typedSource = await optionalFile(typedModelsPath(path));
     if (typedSource === undefined) return chat as ModelConfiguration;
     const typed: unknown = JSON.parse(typedSource);
-    if (!record(typed) || typed.version !== 1 || !record(typed.providers)) throw new Error();
+    if (!record(typed) || (typed.version !== 1 && typed.version !== 2) || !record(typed.providers)) throw new Error();
     const providers = { ...chat.providers } as NonNullable<ModelConfiguration["providers"]>;
     for (const [name, entry] of Object.entries(typed.providers)) {
       if (!record(entry) || !readableModels(entry.models) || (entry.models as unknown[]).some((m) => !record(m) || (m.type !== "classifier" && m.type !== "image"))) throw new Error();
+      // v1 named the chat-completions image adapter "openrouter-images"; v2 uses SDK 1.8 names.
+      const models = typed.version === 1 ? entry.models.map(model =>
+        model.type === "image" && model.api === "openrouter-images" ? { ...model, api: "openrouter-chat-images" } : model,
+      ) : entry.models;
       Object.defineProperty(providers, name, { enumerable: true, configurable: true, writable: true,
-        value: { ...providers[name], models: [...(providers[name]?.models ?? []), ...entry.models] } });
+        value: { ...providers[name], models: [...(providers[name]?.models ?? []), ...models] } });
     }
     return { ...chat, providers } as ModelConfiguration;
   } catch { throw new ModelConfigurationError("Unable to read model configuration; files were not changed"); }
@@ -83,7 +87,7 @@ export async function saveModelConfiguration(path: string, input: unknown) {
     const typedPath = typedModelsPath(path);
     const previousChat = await optionalFile(path), previousTyped = await optionalFile(typedPath);
     const { chat, typed } = splitModelConfiguration(input);
-    const previous = previousTyped === undefined ? undefined : JSON.parse(previousTyped) as TypedConfiguration;
+    const previous = previousTyped === undefined ? undefined : JSON.parse(previousTyped) as Pick<TypedConfiguration, "providers">;
     const typedDocument = { ...previous, ...typed, providers: Object.fromEntries(Object.entries(typed.providers)
       .map(([name, entry]) => [name, { ...previous?.providers[name], ...entry }])) };
     try {

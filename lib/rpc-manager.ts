@@ -38,7 +38,7 @@ import { subscribeWorkspacePacks } from "./workspace-pack-events";
 import { reconcileWorkspacePackMcp } from "./workspace-pack-mcp-sync";
 import { createPivotAgentSessionServices, enableLegacyAzure, LEGACY_AZURE_PROVIDER } from "./model-runtime";
 import { nativeProjectTrusted, publishMcpLoad } from "./native-mcp-runtime";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { clearPivotTypedModels, reloadSessionTypedModels } from "./typed-model-runtime";
 import { assertSdkChatConfiguration, withModelConfigLock } from "./model-config-store";
 import { isThinkingLevelOption } from "./thinking-levels";
@@ -1795,7 +1795,7 @@ export async function startRpcSession(
     const agentDir = getAgentDir();
 
     const sessionManager = preparedManager ?? (sessionFile
-      ? SessionManager.open(sessionFile, undefined)
+      ? SessionManager.open(sessionFile, dirname(sessionFile))
       : SessionManager.create(cwd, undefined));
     const identity=childIdentity(sessionManager.getEntries()[0],sessionManager.getSessionId());
     const snapshot=identity?roleSnapshot(sessionManager):undefined;

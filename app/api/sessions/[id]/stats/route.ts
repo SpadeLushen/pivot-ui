@@ -17,16 +17,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const sm = live?.sessionManager ?? SessionManager.open(path!);
     const query = new URL(req.url).searchParams;
     let leafId = query.get("leafId") ?? undefined;
-    if (leafId && query.get("followWarm") === "1") {
-      // A background warm advances the SDK leaf without adding a chat message.
-      // Follow only that suffix; never switch the selected branch after a missed event.
+    const followUsage = query.get("followUsage") === "1";
+    if (leafId && (followUsage || query.get("followWarm") === "1")) {
+      // Usage advances the SDK leaf without adding a chat message. Follow only
+      // an unbroken usage suffix from the selected leaf (warm-only for older clients).
       const tip = sm.getLeafId();
       let cursor = tip;
       const seen = new Set<string>();
       while (cursor && cursor !== leafId && !seen.has(cursor)) {
         seen.add(cursor);
         const entry = sm.getEntry(cursor);
-        if (entry?.type !== "usage" || entry.kind !== "cache_warm") break;
+        if (entry?.type !== "usage" || (!followUsage && entry.kind !== "cache_warm")) break;
         cursor = entry.parentId;
       }
       if (cursor === leafId && tip) leafId = tip;

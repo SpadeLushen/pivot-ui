@@ -7,6 +7,7 @@ import { cloudflareWorkersAISystemOneApi } from "@earendil-works/pi-ai/api/cloud
 import { llamaCppClassifyApi } from "@earendil-works/pi-ai/api/llama-cpp-classify.lazy";
 import { piDecisionApi } from "@earendil-works/pi-ai/api/pi-decision.lazy";
 import { piImageApi } from "@earendil-works/pi-ai/api/pi-image.lazy";
+import { openrouterChatImagesApi } from "@earendil-works/pi-ai/api/openrouter-chat-images.lazy";
 import { openrouterImagesApi } from "@earendil-works/pi-ai/api/openrouter-images.lazy";
 import { ModelConfigurationError, validateModelConfiguration, type SavedModel, type ModelConfiguration } from "./typed-model-config";
 import { assertSdkChatConfiguration, readModelConfigUnlocked, withModelConfigLock } from "./model-config-store";
@@ -126,7 +127,9 @@ export async function installPivotTypedModels(runtime: ModelRuntime, config: Mod
         classifiers: {
           "pi-decision": piDecisionApi(), "typesafe-system-one": typesafeSystemOneApi(), "openai-decisions": openAIDecisionsApi(),
           "cloudflare-workers-ai-system-one": cloudflareWorkersAISystemOneApi(), "llama-cpp-classify": llamaCppClassifyApi(),
-        }, images: { "openrouter-images": openrouterImagesApi(), "pi-image": piImageApi() },
+        }, images: {
+          "openrouter-chat-images": openrouterChatImagesApi(), "openrouter-images": openrouterImagesApi(), "pi-image": piImageApi(),
+        },
       }]);
     }
     const owned = new Map<string, Registration>();
