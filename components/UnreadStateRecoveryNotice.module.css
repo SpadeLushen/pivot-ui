@@ -1,0 +1,210 @@
+.notice {
+  --unread-warn-accent: #b45309;
+  --unread-warn-bg: rgba(180, 83, 9, 0.08);
+  --unread-warn-border: rgba(180, 83, 9, 0.24);
+  --unread-warn-btn-bg: var(--surface-raised, var(--bg));
+  --unread-warn-btn-hover: rgba(180, 83, 9, 0.12);
+  --unread-danger: #c81e1e;
+  --unread-danger-bg: rgba(217, 45, 32, 0.08);
+  --unread-danger-border: rgba(217, 45, 32, 0.22);
+
+  margin: 6px 6px 8px;
+  padding: 9px 10px 10px 12px;
+  border: 1px solid var(--unread-warn-border);
+  border-radius: 8px;
+  background: var(--unread-warn-bg);
+  box-shadow: inset 2.5px 0 0 var(--unread-warn-accent);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+:global(html.dark) .notice {
+  --unread-warn-accent: #f5a623;
+  --unread-warn-bg: rgba(245, 166, 35, 0.11);
+  --unread-warn-border: rgba(245, 166, 35, 0.26);
+  --unread-warn-btn-bg: rgba(47, 50, 56, 0.9);
+  --unread-warn-btn-hover: rgba(245, 166, 35, 0.16);
+  --unread-danger: #ff6b63;
+  --unread-danger-bg: rgba(255, 107, 99, 0.13);
+  --unread-danger-border: rgba(255, 107, 99, 0.28);
+}
+
+:global(html.eye) .notice {
+  --unread-warn-accent: #9a5614;
+  --unread-warn-bg: rgba(160, 91, 22, 0.09);
+  --unread-warn-border: rgba(160, 91, 22, 0.24);
+  --unread-warn-btn-bg: var(--surface-raised, var(--bg));
+  --unread-warn-btn-hover: rgba(160, 91, 22, 0.13);
+  --unread-danger: #b8322b;
+  --unread-danger-bg: rgba(198, 61, 53, 0.09);
+  --unread-danger-border: rgba(198, 61, 53, 0.24);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.icon {
+  flex: 0 0 auto;
+  color: var(--unread-warn-accent);
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.body {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.filename {
+  display: inline;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid var(--unread-warn-border);
+  border-radius: 6px;
+  background: var(--unread-warn-btn-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.actionButton:hover:not(:disabled) {
+  background: var(--unread-warn-btn-hover);
+  border-color: var(--unread-warn-accent);
+}
+
+.actionButton:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 2px;
+}
+
+.actionButton:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.actionIcon {
+  flex: 0 0 auto;
+  color: var(--unread-warn-accent);
+}
+
+.spinner {
+  flex: 0 0 auto;
+  color: var(--unread-warn-accent);
+  animation: unreadNoticeSpin 0.9s linear infinite;
+}
+
+.error {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--unread-danger-border);
+  border-radius: 6px;
+  background: var(--unread-danger-bg);
+  color: var(--unread-danger);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.errorIcon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.errorText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@keyframes unreadNoticeSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .notice {
+    margin: 6px 8px 8px;
+  }
+
+  .actionButton {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actionButton {
+    transition: none;
+  }
+
+  .actionButton:active:not(:disabled) {
+    transform: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}

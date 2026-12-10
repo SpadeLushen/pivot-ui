@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, typ
 import { createPortal } from "react-dom";
 import { Archive, Bot, Box, Check, ChevronDown, ChevronRight, Copy, Folder, FolderPlus, GitFork, List, LoaderCircle, MoreHorizontal, Network, PanelLeftClose, Pencil, PlugZap, Plus, RefreshCw, Settings, ScrollText, Tag, Trash2, X } from "lucide-react";
 import type { SessionInfo } from "@/lib/types";
-import type { UnreadSessions } from "@/lib/session-unread";
+import type { UnreadSessions, UnreadSnapshot } from "@/lib/session-unread";
+import { UnreadStateRecoveryNotice } from "./UnreadStateRecoveryNotice";
 import { formatRelativeTime, sessionTitle } from "@/lib/session-display";
 import { copyText } from "@/lib/clipboard";
 import { loadLastChat } from "@/lib/last-session";
@@ -511,6 +512,9 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const [unreadSessions, setUnreadSessions] = useState<UnreadSessions>({});
+  const [unreadStateCorrupt, setUnreadStateCorrupt] = useState(false);
+  const [rebuildingUnread, setRebuildingUnread] = useState(false);
+  const [unreadRebuildError, setUnreadRebuildError] = useState<string | null>(null);
   const [readPending, setReadPending] = useState<Set<string>>(() => new Set());
   const subagentSessionIds = useMemo(() => new Set(allSessions.filter((s) => Boolean(s.subagent)).map((s) => s.id)), [allSessions]);
   const unreadSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "success" && !readPending.has(id) && !subagentSessionIds.has(id))), [unreadSessions, readPending, subagentSessionIds]);
@@ -527,7 +531,14 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const workspaceTags = useMemo(() => new Map(workspaceRecords.map((record) => [record.path, record.tag])), [workspaceRecords]);
   const [allWorkspacesOpen, setAllWorkspacesOpen] = useState(false);
   const [tagWorkspace, setTagWorkspace] = useState<string | null>(null);
-  const unreadSseAuthoritativeRef = useRef(false);
+  // A fresh list request can detect on-disk damage or a manual repair, but may
+  // not overwrite a live update or repair that arrived while it was in flight.
+  const unreadUpdateRef = useRef(0);
+  const applyUnreadSnapshot = useCallback((snapshot: Partial<UnreadSnapshot>) => {
+    setUnreadSessions(snapshot.unreadSessions ?? {});
+    setUnreadStateCorrupt(snapshot.unreadStateCorrupt === true);
+    if (!snapshot.unreadStateCorrupt) setUnreadRebuildError(null);
+  }, []);
   const pendingReadRef = useRef(new Set<string>());
   // Once the SSE stream has delivered a frame it is the source of truth for
   // running/error state; late /api/sessions responses must not overwrite it.
@@ -540,11 +551,12 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const listRequestRef = useRef(0);
   const loadSessions = useCallback(async (showLoading = false, manualRefresh = false) => {
     const request = ++listRequestRef.current;
+    const unreadUpdate = unreadUpdateRef.current;
     try {
       if (showLoading) setLoading(true);
       const res = await fetch("/api/sessions");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[]; unreadSessions?: UnreadSessions };
+      const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[] } & Partial<UnreadSnapshot>;
       if (listRequestRef.current !== request) return;
       setAllSessions(data.sessions);
       onSessionsChangeRef.current?.(data.sessions);
@@ -553,7 +565,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       if (!sseAuthoritativeRef.current) {
         setRunningSessionIds(new Set(data.runningSessionIds ?? []));
       }
-      if (!unreadSseAuthoritativeRef.current) setUnreadSessions(data.unreadSessions ?? {});
+      if (unreadUpdate === unreadUpdateRef.current) applyUnreadSnapshot(data);
       setError(null);
       if (manualRefresh) {
         setSessionRefreshDone(true);
@@ -565,7 +577,31 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
     } finally {
       if (listRequestRef.current === request) setLoading(false);
     }
-  }, []);
+  }, [applyUnreadSnapshot]);
+
+  const rebuildUnread = async () => {
+    if (rebuildingUnread || !unreadStateCorrupt) return;
+    setRebuildingUnread(true);
+    setUnreadRebuildError(null);
+    const unreadUpdate = unreadUpdateRef.current;
+    try {
+      const res = await fetch("/api/sessions/unread/rebuild", { method: "POST" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      const snapshot: UnreadSnapshot = await res.json();
+      if (unreadUpdate === unreadUpdateRef.current) {
+        unreadUpdateRef.current++;
+        applyUnreadSnapshot(snapshot);
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? ` ${error.message}` : "";
+      setUnreadRebuildError(t("sidebar.unreadRebuildFailed") + detail);
+    } finally {
+      setRebuildingUnread(false);
+    }
+  };
 
   const initialLoadDone = useRef(false);
   useEffect(() => {
@@ -620,13 +656,13 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
     source.onmessage = (e) => {
       try {
-        const data = JSON.parse(e.data) as { type?: string; runningSessionIds?: string[]; unreadSessions?: UnreadSessions };
+        const data = JSON.parse(e.data) as { type?: string; runningSessionIds?: string[] } & Partial<UnreadSnapshot>;
         if (data.type === "running") {
           sseAuthoritativeRef.current = true;
           setRunningSessionIds(new Set(data.runningSessionIds ?? []));
         } else if (data.type === "unread" && data.unreadSessions) {
-          unreadSseAuthoritativeRef.current = true;
-          setUnreadSessions(data.unreadSessions);
+          unreadUpdateRef.current++;
+          applyUnreadSnapshot(data);
         } else if (data.type === "session-index-rebuilt") {
           void loadSessions();
         }
@@ -637,7 +673,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
     // On error EventSource auto-reconnects; keep the last known state meanwhile.
     return () => source.close();
-  }, [loadSessions]);
+  }, [applyUnreadSnapshot, loadSessions]);
 
   useEffect(() => {
     const markSessionRead = (id: string, isSubagent: boolean) => {
@@ -650,6 +686,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       setReadPending((previous) => new Set(previous).add(id));
       void fetch(`/api/sessions/${encodeURIComponent(id)}/read`, { method: "POST" })
         .then((response) => {
+          if (response.status === 409) { void loadSessions(); return; }
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           setUnreadSessions((previous) => {
             if (previous[id] !== status) return previous;
@@ -675,7 +712,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
     markRead();
     document.addEventListener("visibilitychange", markRead);
     return () => document.removeEventListener("visibilitychange", markRead);
-  }, [selectedSessionId, selectedSessionIsSubagent, visibleChildSessionId, runningSessionIds, unreadSessions, subagentSessionIds]);
+  }, [selectedSessionId, selectedSessionIsSubagent, visibleChildSessionId, runningSessionIds, unreadSessions, subagentSessionIds, loadSessions]);
 
   useEffect(() => {
     if (explorerRefreshKey !== undefined) setExplorerKey((k) => k + 1);
@@ -1340,6 +1377,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
         </div>
         <div className="session-search-spacer" aria-hidden="true" />
         <div className="sidebar-session-list">
+          {unreadStateCorrupt && <UnreadStateRecoveryNotice rebuilding={rebuildingUnread} error={unreadRebuildError} onRebuild={rebuildUnread} />}
           {(search.pending || search.indexing) && <div className="session-search-status" role="status">{t(search.indexing ? "sessionSearch.indexing" : "general.searching")}</div>}
           {search.error && <div className="workspace-error" role="alert">{search.error}</div>}
           {loading && (

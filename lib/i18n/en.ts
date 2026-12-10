@@ -861,6 +861,13 @@ const en: Record<string, string> = {
   "session.deleteConfirm": 'Delete "${title}"?',
   "session.deleteBtn": "Delete",
   "session.cancelBtn": "Cancel",
+
+  // Sidebar unread state recovery
+  "sidebar.unreadCorruptedTitle": "Unread state file corrupted",
+  "sidebar.unreadCorruptedBody": "Could not read session-unread.json. Rebuilding resets unread, error, and waiting markers only and does not affect chat history.",
+  "sidebar.unreadRebuildAction": "Rebuild unread state",
+  "sidebar.unreadRebuilding": "Rebuilding…",
+  "sidebar.unreadRebuildFailed": "Could not rebuild unread state. Try again.",
 };
 
 export default en;

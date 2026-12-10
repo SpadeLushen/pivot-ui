@@ -42,7 +42,7 @@ import { dirname, join } from "node:path";
 import { clearPivotTypedModels, reloadSessionTypedModels } from "./typed-model-runtime";
 import { assertSdkChatConfiguration, withModelConfigLock } from "./model-config-store";
 import { isThinkingLevelOption } from "./thinking-levels";
-import { readUnreadSessions, setUnreadSession, type UnreadStatus } from "./session-unread";
+import { readUnreadSnapshot, setUnreadSession, type UnreadStatus } from "./session-unread";
 
 // ============================================================================
 // Types
@@ -1629,7 +1629,7 @@ function getRegistry(): Map<string, AgentSessionWrapper> {
     globalThis.__piSessions = new Map();
     // Pending extension interactions cannot survive a server process restart.
     try {
-      for (const [id, status] of Object.entries(readUnreadSessions())) {
+      for (const [id, status] of Object.entries(readUnreadSnapshot().unreadSessions)) {
         if (status === "waiting") setUnreadSession(id, null, "waiting");
       }
     } catch (error) { console.error("[pivot-ui] failed to reconcile unread state:", error); }

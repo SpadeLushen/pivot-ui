@@ -863,6 +863,13 @@ const zh: Record<string, string> = {
   "session.deleteConfirm": '删除"${title}"？',
   "session.deleteBtn": "删除",
   "session.cancelBtn": "取消",
+
+  // Sidebar unread state recovery
+  "sidebar.unreadCorruptedTitle": "未读状态文件已损坏",
+  "sidebar.unreadCorruptedBody": "无法读取 session-unread.json。重建仅重置未读、出错和等待标记，不影响聊天记录。",
+  "sidebar.unreadRebuildAction": "重建未读状态",
+  "sidebar.unreadRebuilding": "正在重建…",
+  "sidebar.unreadRebuildFailed": "重建未读状态失败，请重试。",
 };
 
 export default zh;

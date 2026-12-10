@@ -1,5 +1,5 @@
 import { getErrorRpcSessionIds, getRunningRpcSessionIds, subscribeRunningSessions } from "@/lib/rpc-manager";
-import { readUnreadSessions, subscribeUnreadSessions } from "@/lib/session-unread";
+import { readUnreadSnapshot, subscribeUnreadSessions } from "@/lib/session-unread";
 import { subscribeSessionIndexRebuilt } from "@/lib/session-reader";
 
 export const dynamic = "force-dynamic";
@@ -25,13 +25,13 @@ export async function GET(req: Request) {
         }
       });
 
-      const unsubscribeUnread = subscribeUnreadSessions((unreadSessions) => {
-        try { encode({ type: "unread", unreadSessions }); } catch { /* disconnected */ }
+      const unsubscribeUnread = subscribeUnreadSessions((snapshot) => {
+        try { encode({ type: "unread", ...snapshot }); } catch { /* disconnected */ }
       });
       const unsubscribeIndex = subscribeSessionIndexRebuilt(() => {
         try { encode({ type: "session-index-rebuilt" }); } catch { /* disconnected */ }
       });
-      try { encode({ type: "unread", unreadSessions: readUnreadSessions() }); }
+      try { encode({ type: "unread", ...readUnreadSnapshot() }); }
       catch (error) { console.error("[pivot-ui] failed to read unread state:", error); }
 
       // Initial snapshot so the client renders the correct state immediately.
