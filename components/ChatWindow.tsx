@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, FileText, ImagePlus, X } from "lucide-react";
 import type { AgentMessage, AssistantContentBlock, AssistantMessage, ExtensionStatusItem, ExtensionUiRequest, SessionInfo, SessionTreeNode, ToolResultMessage } from "@/lib/types";
 import { normalizeCustomPanelLines, parseAnsiLine } from "@/lib/ansi";
@@ -24,6 +24,7 @@ import { getVisibleRenderWindow } from "@/lib/chat-lazy-load";
 import { EXTENSION_STATUSLINE_WIDGET_KEY } from "@/lib/extension-statusline";
 import { assistantTimingId, readTiming } from "@/lib/timing-store";
 import { estimateGroupedTurnDuration, estimateTurnDuration, sumPreciseTurnDurations } from "@/lib/turn-duration";
+import { buildSubagentChildMap } from "@/lib/subagent-tool-display";
 
 export interface CompactionControls {
   isCompacting: boolean;
@@ -36,6 +37,7 @@ export interface CompactionControls {
 interface Props {
   embedded?: boolean;
   session: SessionInfo | null;
+  subagentSessions?: readonly SessionInfo[];
   initialSessionData?: SessionData | null;
   newSessionCwd: string | null;
   newSessionDraftRoot: string | null;
@@ -167,7 +169,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, expanded, onToggle, 
   );
 }
 
-export function ChatWindow({ embedded=false, session, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
+export function ChatWindow({ embedded=false, session, subagentSessions, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
   const [expandedProcessGroups, setExpandedProcessGroups] = useState<Set<string>>(() => new Set());
   const toggleProcessGroup = useCallback((key: string) => {
     setExpandedProcessGroups((previous) => {
@@ -314,6 +316,23 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
   const messageRefs = useMessageRefs(visibleMessages.length);
 
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
+  const currentSessionId = session?.id ?? sessionIdRef.current ?? undefined;
+
+  // Final transcript results take precedence over live partial snapshots.
+  const toolResultsMap = useMemo(() => {
+    const map = new Map<string, ToolResultMessage>(partialToolResults);
+    for (const msg of messages) {
+      if (msg.role === "toolResult") {
+        map.set((msg as ToolResultMessage).toolCallId, msg as ToolResultMessage);
+      }
+    }
+    return map;
+  }, [messages, partialToolResults]);
+
+  const subagentChildren = useMemo(
+    () => buildSubagentChildMap(subagentSessions, currentSessionId, messages, toolResultsMap),
+    [subagentSessions, currentSessionId, messages, toolResultsMap],
+  );
 
   const availableThinkingLevels = displayModelValue
     ? (modelThinkingLevels[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
@@ -458,14 +477,6 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
               <ExtensionWidgets widgets={aboveEditorWidgets} />
 
             {(() => {
-              // Final transcript results below take precedence over live snapshots.
-              const toolResultsMap = new Map<string, ToolResultMessage>(partialToolResults);
-              for (const msg of messages) {
-                if (msg.role === "toolResult") {
-                  toolResultsMap.set((msg as ToolResultMessage).toolCallId, msg as ToolResultMessage);
-                }
-              }
-
               let lastUserIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
                 if (messages[i].role === "user") { lastUserIdx = i; break; }
@@ -512,6 +523,7 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
                     message={msg}
                     toolResults={toolResultsMap}
                     nestedCalls={nestedCalls}
+                    subagentChildren={subagentChildren}
                     modelNames={modelNames}
                     modelProviders={modelProviders}
                     cwd={messageCwd}
@@ -525,7 +537,7 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
                     showTurnTps={showTurnTps}
                     showCost={showCost}
                     hour12={hour12}
-                    sessionId={session?.id ?? sessionIdRef.current ?? undefined}
+                    sessionId={currentSessionId}
                     timingMessageId={timingMessageId}
                     showTurnDuration={!options.messageOverride || Boolean((msg as AssistantMessage).usage)}
                     turnDurationOverride={options.turnDurationOverride}
@@ -659,7 +671,7 @@ export function ChatWindow({ embedded=false, session, initialSessionData, newSes
               );
             })()}
             {streamState.isStreaming && streamState.streamingMessage && (
-              <MessageView key={`stream-${promptGeneration}`} message={streamState.streamingMessage as AgentMessage} isStreaming modelNames={modelNames} modelProviders={modelProviders} cwd={messageCwd} onOpenFile={onOpenFile} showTps={showTps} showCost={showCost} hour12={hour12} sessionId={session?.id ?? sessionIdRef.current ?? undefined} timingRevision={timings.revision} liveThinking={timings.liveThinking} runningThinking={timings.runningThinking} liveTools={timings.liveTools} runningTools={timings.runningTools} />
+              <MessageView key={`stream-${promptGeneration}`} message={streamState.streamingMessage as AgentMessage} isStreaming subagentChildren={subagentChildren} modelNames={modelNames} modelProviders={modelProviders} cwd={messageCwd} onOpenFile={onOpenFile} showTps={showTps} showCost={showCost} hour12={hour12} sessionId={currentSessionId} timingRevision={timings.revision} liveThinking={timings.liveThinking} runningThinking={timings.runningThinking} liveTools={timings.liveTools} runningTools={timings.runningTools} />
             )}
 
             {agentRunning && !streamState.streamingMessage && (

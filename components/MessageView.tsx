@@ -9,6 +9,12 @@ import { ModelLabel } from "./ModelLabel";
 import { ToolResultContent } from "./ToolResultContent";
 import { NestedCallSummary, NestedCallTrail, NestedToolCalls } from "./NestedToolCalls";
 import { displayedNestedGroup, type NestedCallGroup } from "@/lib/nested-tool-state";
+import {
+  areSubagentChildMapsEqual,
+  resolveSubagentToolDisplay,
+  type SubagentChildMeta,
+  type SubagentToolDisplay,
+} from "@/lib/subagent-tool-display";
 import { imageSource } from "@/lib/message-images";
 import { recordedCost, summarizeUsage } from "@/lib/session-usage";
 import { copyText } from "@/lib/clipboard";
@@ -69,6 +75,7 @@ interface Props {
   isStreaming?: boolean;
   toolResults?: Map<string, ToolResultMessage>;
   nestedCalls?: Map<string, NestedCallGroup>;
+  subagentChildren?: ReadonlyMap<string, SubagentChildMeta>;
   modelNames?: Record<string, string>;
   modelProviders?: Record<string, string>;
   cwd?: string;
@@ -127,12 +134,25 @@ function haveSameRelevantNestedCalls(message: AgentMessage, previous: Map<string
   return message.content.every((block) => block.type !== "toolCall" || previous?.get(block.toolCallId) === next?.get(block.toolCallId));
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, nestedCalls, modelNames, modelProviders, cwd, onOpenFile, entryId, onFork, forking, onNavigate, showTimestamp, showTps, showTurnTps, showCost = true, hour12 = false, sessionId, timingMessageId, showTurnDuration, estimatedTurnDuration, turnDurationOverride, timingBlockIndices, timingRevision, liveThinking, runningThinking, liveTools, runningTools }: Props) {
+function haveSameRelevantSubagentChildren(
+  message: AgentMessage,
+  previous: ReadonlyMap<string, SubagentChildMeta> | undefined,
+  next: ReadonlyMap<string, SubagentChildMeta> | undefined,
+): boolean {
+  if (previous === next || message.role !== "assistant") return true;
+  const hasRelevantTool = (message as AssistantMessage).content?.some(
+    (block) => block.type === "toolCall" && (block.toolName.startsWith("subagent_") || block.toolName.split(".").at(-1) === "codemode"),
+  );
+  if (!hasRelevantTool) return true;
+  return areSubagentChildMapsEqual(previous, next);
+}
+
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, nestedCalls, subagentChildren, modelNames, modelProviders, cwd, onOpenFile, entryId, onFork, forking, onNavigate, showTimestamp, showTps, showTurnTps, showCost = true, hour12 = false, sessionId, timingMessageId, showTurnDuration, estimatedTurnDuration, turnDurationOverride, timingBlockIndices, timingRevision, liveThinking, runningThinking, liveTools, runningTools }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onNavigate={onNavigate} hour12={hour12} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} nestedCalls={nestedCalls} modelNames={modelNames} modelProviders={modelProviders} cwd={cwd} onOpenFile={onOpenFile} showTimestamp={showTimestamp} showTps={showTps} showTurnTps={showTurnTps} showCost={showCost} hour12={hour12} sessionId={sessionId} entryId={entryId} onFork={onFork} forking={forking} timingMessageId={timingMessageId} showTurnDuration={showTurnDuration} estimatedTurnDuration={estimatedTurnDuration} turnDurationOverride={turnDurationOverride} timingBlockIndices={timingBlockIndices} timingRevision={timingRevision} liveThinking={liveThinking} runningThinking={runningThinking} liveTools={liveTools} runningTools={runningTools} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} nestedCalls={nestedCalls} subagentChildren={subagentChildren} modelNames={modelNames} modelProviders={modelProviders} cwd={cwd} onOpenFile={onOpenFile} showTimestamp={showTimestamp} showTps={showTps} showTurnTps={showTurnTps} showCost={showCost} hour12={hour12} sessionId={sessionId} entryId={entryId} onFork={onFork} forking={forking} timingMessageId={timingMessageId} showTurnDuration={showTurnDuration} estimatedTurnDuration={estimatedTurnDuration} turnDurationOverride={turnDurationOverride} timingBlockIndices={timingBlockIndices} timingRevision={timingRevision} liveThinking={liveThinking} runningThinking={runningThinking} liveTools={liveTools} runningTools={runningTools} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -150,6 +170,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.isStreaming === next.isStreaming
     && haveSameRelevantToolResults(prev.message, prev.toolResults, next.toolResults)
     && haveSameRelevantNestedCalls(prev.message, prev.nestedCalls, next.nestedCalls)
+    && haveSameRelevantSubagentChildren(prev.message, prev.subagentChildren, next.subagentChildren)
     && prev.modelNames === next.modelNames
     && prev.modelProviders === next.modelProviders
     && prev.cwd === next.cwd
@@ -521,6 +542,7 @@ function AssistantMessageView({
   isStreaming,
   toolResults,
   nestedCalls,
+  subagentChildren,
   modelNames,
   modelProviders,
   cwd,
@@ -549,6 +571,7 @@ function AssistantMessageView({
   isStreaming?: boolean;
   toolResults?: Map<string, ToolResultMessage>;
   nestedCalls?: Map<string, NestedCallGroup>;
+  subagentChildren?: ReadonlyMap<string, SubagentChildMeta>;
   modelNames?: Record<string, string>;
   modelProviders?: Record<string, string>;
   cwd?: string;
@@ -721,7 +744,7 @@ function AssistantMessageView({
           return (
             <BlockView
               key={`${entryId ?? "stream"}-${originalIndex}`}
-              block={block} toolResults={toolResults} nestedCalls={nestedCalls} isStreaming={isStreaming}
+              block={block} toolResults={toolResults} nestedCalls={nestedCalls} subagentChildren={subagentChildren} isStreaming={isStreaming}
               streamingDuration={duration} runningThinking={sourceIndices.some((index) => runningThinking?.has(index))}
               toolCallDurations={liveTools} runningTools={runningTools} sessionTimingId={timingRevision ? sessionId : undefined}
               cwd={cwd} onOpenFile={onOpenFile} sessionId={sessionId} entryId={entryId} blockIndices={sourceIndices}
@@ -801,7 +824,7 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, toolResults, nestedCalls, isStreaming, streamingDuration, runningThinking, toolCallDurations, runningTools, sessionTimingId, cwd, onOpenFile, sessionId, entryId, blockIndices }: { block: AssistantContentBlock; toolResults?: Map<string, ToolResultMessage>; nestedCalls?: Map<string, NestedCallGroup>; isStreaming?: boolean; streamingDuration?: number; runningThinking?: boolean; toolCallDurations?: Map<string, number>; runningTools?: Set<string>; sessionTimingId?: string; cwd?: string; onOpenFile?: (filePath: string) => void; sessionId?: string; entryId?: string; blockIndices: number[] }) {
+function BlockView({ block, toolResults, nestedCalls, subagentChildren, isStreaming, streamingDuration, runningThinking, toolCallDurations, runningTools, sessionTimingId, cwd, onOpenFile, sessionId, entryId, blockIndices }: { block: AssistantContentBlock; toolResults?: Map<string, ToolResultMessage>; nestedCalls?: Map<string, NestedCallGroup>; subagentChildren?: ReadonlyMap<string, SubagentChildMeta>; isStreaming?: boolean; streamingDuration?: number; runningThinking?: boolean; toolCallDurations?: Map<string, number>; runningTools?: Set<string>; sessionTimingId?: string; cwd?: string; onOpenFile?: (filePath: string) => void; sessionId?: string; entryId?: string; blockIndices: number[] }) {
   if (block.type === "text") {
     return <TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} />;
   }
@@ -813,7 +836,7 @@ function BlockView({ block, toolResults, nestedCalls, isStreaming, streamingDura
     const result = toolResults?.get(tc.toolCallId);
     const duration = recordedDuration(result?.durationMs) ?? toolCallDurations?.get(tc.toolCallId)
       ?? (sessionTimingId ? readTiming(`tool:${sessionTimingId}:${tc.toolCallId}`) : undefined);
-    return <ToolCallBlock block={tc} result={result} nestedGroup={nestedCalls?.get(tc.toolCallId)} liveTools={toolCallDurations} sessionId={sessionId} duration={duration} durationRunning={runningTools?.has(tc.toolCallId) ?? false} />;
+    return <ToolCallBlock block={tc} result={result} nestedGroup={nestedCalls?.get(tc.toolCallId)} subagentChildren={subagentChildren} liveTools={toolCallDurations} sessionId={sessionId} duration={duration} durationRunning={runningTools?.has(tc.toolCallId) ?? false} />;
   }
   return null;
 }
@@ -958,7 +981,27 @@ function ThinkingBlock({ block, duration, durationRunning, isLive, sessionId, en
 }
 
 
-function ToolCallBlock({ block, result, nestedGroup, liveTools, sessionId, duration, durationRunning }: { block: ToolCallContent; result?: ToolResultMessage; nestedGroup?: NestedCallGroup; liveTools?: Map<string, number>; sessionId?: string; duration?: number; durationRunning: boolean }) {
+function SubagentToolSummary({ display }: { display: SubagentToolDisplay }) {
+  return (
+    <span className="tool-subagent-summary">
+      {display.role && (
+        <span className="tool-subagent-role" title={display.role}>
+          {display.role}
+        </span>
+      )}
+      {display.title && (
+        <span
+          className={`tool-subagent-title${display.isFallbackId ? " is-fallback" : ""}`}
+          title={display.title}
+        >
+          {display.title}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ToolCallBlock({ block, result, nestedGroup, subagentChildren, liveTools, sessionId, duration, durationRunning }: { block: ToolCallContent; result?: ToolResultMessage; nestedGroup?: NestedCallGroup; subagentChildren?: ReadonlyMap<string, SubagentChildMeta>; liveTools?: Map<string, number>; sessionId?: string; duration?: number; durationRunning: boolean }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const durationLabel = formatDisplayedElapsed(duration, durationRunning);
@@ -970,6 +1013,7 @@ function ToolCallBlock({ block, result, nestedGroup, liveTools, sessionId, durat
     : JSON.stringify(input, null, 2);
   const isEditTool = isEditToolName(block.toolName);
   const isCodemode = block.toolName.split(".").at(-1) === "codemode";
+  const subagentDisplay = resolveSubagentToolDisplay(block.toolName, input, result, subagentChildren);
   const group = useMemo(() => displayedNestedGroup(block.toolCallId, result?.nestedCalls, nestedGroup), [block.toolCallId, result?.nestedCalls, nestedGroup]);
   const hasNested = Boolean(group && (group.calls.length || !group.complete));
   const usage = result?.usage ? summarizeUsage(result.usage) : null;
@@ -998,6 +1042,8 @@ function ToolCallBlock({ block, result, nestedGroup, liveTools, sessionId, durat
     >
       {/* ── Tool call header ── */}
       <button
+        type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         style={{
           display: "flex",
@@ -1020,7 +1066,9 @@ function ToolCallBlock({ block, result, nestedGroup, liveTools, sessionId, durat
         </span>
         {block.argumentsError ? <span style={{ color: "#f87171", flex: 1 }}>{t("message.invalidArguments")}</span> : admissionMessage ? (
           <span style={{ color: "#f87171", flex: 1 }}>{t(admissionMessage)}</span>
-        ) : isCodemode ? <NestedCallTrail group={group} /> : (
+        ) : isCodemode ? <NestedCallTrail group={group} /> : subagentDisplay ? (
+          <SubagentToolSummary display={subagentDisplay} />
+        ) : (
           <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
             {getToolPreview(block)}
           </span>
@@ -1059,7 +1107,7 @@ function ToolCallBlock({ block, result, nestedGroup, liveTools, sessionId, durat
         </details>
       )}
 
-      {expanded && hasNested && group && <NestedToolCalls key={`${sessionId}:${block.toolCallId}`} rootId={block.toolCallId} group={group} sessionId={sessionId} liveTools={liveTools} renderResult={(preview) => <ToolResultOutput result={preview} sessionId={sessionId} />} />}
+      {expanded && hasNested && group && <NestedToolCalls key={`${sessionId}:${block.toolCallId}`} rootId={block.toolCallId} group={group} sessionId={sessionId} liveTools={liveTools} subagentChildren={subagentChildren} renderResult={(preview) => <ToolResultOutput result={preview} sessionId={sessionId} />} />}
 
       {/* The parent output remains authoritative; children are never new messages. */}
       {expanded && result && (hasNested || isCodemode ? (

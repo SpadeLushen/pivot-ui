@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { formatElapsed, readTiming } from "@/lib/timing-store";
 import { nestedTreeRows, type NestedCallGroup, type NestedCallNode } from "@/lib/nested-tool-state";
+import { resolveSubagentToolDisplay, type SubagentChildMeta } from "@/lib/subagent-tool-display";
 import type { ToolResultView } from "@/lib/types";
 
 export function NestedCallSummary({ group }: { group: NestedCallGroup }) {
@@ -73,19 +74,27 @@ function NestedCallDetails({ node, depth, hasChildren, renderResult }: { node: N
   );
 }
 
-function NestedCallRow({ node, depth, orphan, hasChildren, open, duration, onToggle, renderResult }: {
+function NestedCallRow({ node, depth, orphan, hasChildren, open, duration, subagentChildren, onToggle, renderResult }: {
   node: NestedCallNode; depth: number; orphan: boolean; hasChildren: boolean; open: boolean;
-  duration?: number; onToggle: () => void; renderResult: (result: ToolResultView) => ReactNode;
+  duration?: number; subagentChildren?: ReadonlyMap<string, SubagentChildMeta>; onToggle: () => void; renderResult: (result: ToolResultView) => ReactNode;
 }) {
   const { t } = useI18n();
   const { color, icon } = statusDisplay(node.status);
+  const subagentDisplay = resolveSubagentToolDisplay(node.name, node.arguments, node.preview, subagentChildren);
   return (
     <div style={{ marginLeft: Math.min(depth, 3) * 12, borderTop: "1px solid var(--border)", minWidth: 0 }}>
-      <button aria-expanded={open} onClick={onToggle} style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", padding: "7px 10px", border: "none", background: "none", textAlign: "left", color: "var(--text-muted)", cursor: "pointer", fontSize: 12, minWidth: 0 }}>
+      <button type="button" aria-expanded={open} onClick={onToggle} style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", padding: "7px 10px", border: "none", background: "none", textAlign: "left", color: "var(--text-muted)", cursor: "pointer", fontSize: 12, minWidth: 0 }}>
         <ChevronDown size={10} aria-hidden="true" style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none" }} />
         <span aria-hidden="true" style={{ color, flexShrink: 0 }}>{icon}</span>
         <span title={node.name} style={{ fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "45%" }}>{node.name}</span>
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)" }}>{parameterPreview(node)}</span>
+        {subagentDisplay ? (
+          <span className="tool-subagent-summary">
+            {subagentDisplay.role && <span className="tool-subagent-role" title={subagentDisplay.role}>{subagentDisplay.role}</span>}
+            {subagentDisplay.title && <span className={`tool-subagent-title${subagentDisplay.isFallbackId ? " is-fallback" : ""}`} title={subagentDisplay.title}>{subagentDisplay.title}</span>}
+          </span>
+        ) : (
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)" }}>{parameterPreview(node)}</span>
+        )}
         <span style={{ color, flexShrink: 0 }}>{t(`nested.${node.status}`)}</span>
         <span style={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{duration !== undefined ? formatElapsed(duration) : "—"}</span>
       </button>
@@ -96,11 +105,12 @@ function NestedCallRow({ node, depth, orphan, hasChildren, open, duration, onTog
   );
 }
 
-export function NestedToolCalls({ rootId, group, sessionId, liveTools, renderResult }: {
+export function NestedToolCalls({ rootId, group, sessionId, liveTools, subagentChildren, renderResult }: {
   rootId: string;
   group: NestedCallGroup;
   sessionId?: string;
   liveTools?: Map<string, number>;
+  subagentChildren?: ReadonlyMap<string, SubagentChildMeta>;
   renderResult: (result: ToolResultView) => ReactNode;
 }) {
   const { t } = useI18n();
@@ -114,7 +124,7 @@ export function NestedToolCalls({ rootId, group, sessionId, liveTools, renderRes
       {group.uncertain && <div role="status" style={{ padding: "0 10px 6px", color: "var(--text-dim)" }}>{t("nested.uncertain")}</div>}
       {rows.slice(0, limit).map(({ node, depth, orphan, hasChildren }) => (
         <NestedCallRow key={node.id} node={node} depth={depth} orphan={orphan} hasChildren={hasChildren}
-          open={expanded.has(node.id)} renderResult={renderResult}
+          open={expanded.has(node.id)} subagentChildren={subagentChildren} renderResult={renderResult}
           duration={nodeDuration(node, group, liveTools, sessionId)}
           onToggle={() => setExpanded((old) => { const next = new Set(old); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; })} />
       ))}

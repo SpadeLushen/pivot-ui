@@ -179,6 +179,7 @@ export function AppShell() {
   const nextThemeLabel = theme === "light" ? t("settings.switchToDark") : theme === "dark" ? t("settings.switchToEye") : t("settings.switchToLight");
   const isMobile = useIsMobile();
   const [selectedSession, setSelectedSession] = useState<SessionInfo | null>(null);
+  const [subagentSessions, setSubagentSessions] = useState<SessionInfo[]>([]);
   // When user clicks +, we only store the cwd — no fake session id
   const [newSessionCwd, setNewSessionCwd] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -620,6 +621,20 @@ export function AppShell() {
       .catch(() => {});
   }, []);
 
+  const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
+    const next = sessions.filter((s) => Boolean(s.subagent));
+    setSubagentSessions((prev) => (
+      prev.length === next.length && prev.every((item, idx) => {
+        const candidate = next[idx];
+        return item.id === candidate.id
+          && item.name === candidate.name
+          && item.firstMessage === candidate.firstMessage
+          && item.subagent?.name === candidate.subagent?.name
+          && item.subagent?.parentSessionId === candidate.subagent?.parentSessionId;
+      }) ? prev : next
+    ));
+  }, []);
+
   // Session-title extensions update the persisted session name from inside
   // the agent runtime. Keep both the selected session and the sidebar's list
   // current as soon as the runtime emits that change.
@@ -627,6 +642,15 @@ export function AppShell() {
     setSelectedSession((prev) => {
       if (!prev || prev.id !== sessionId || prev.name === name) return prev;
       return { ...prev, name };
+    });
+    setSubagentSessions((prev) => {
+      let changed = false;
+      const next = prev.map((s) => {
+        if (s.id !== sessionId || s.name === name) return s;
+        changed = true;
+        return { ...s, name };
+      });
+      return changed ? next : prev;
     });
     setChildTitleUpdate((prev) => ({ sessionId, name, seq: (prev?.seq ?? 0) + 1 }));
     setRefreshKey((k) => k + 1);
@@ -736,6 +760,7 @@ export function AppShell() {
         selectedSessionIsSubagent={Boolean(selectedSession?.subagent)}
         visibleChildSessionId={rightPanelChildId}
         onSelectSession={handleSelectSession}
+        onSessionsChange={handleSessionsChange}
         childLayout={childDisplay.listLayout}
         showChildren={childDisplay.showInList}
         onChildListClick={childDisplay.openTarget === "right" ? (s) => {
@@ -1441,6 +1466,7 @@ export function AppShell() {
             <ChatWindow
               key={sessionKey}
               session={selectedSession}
+              subagentSessions={subagentSessions}
               initialSessionData={initialSessionData}
               newSessionCwd={effectiveNewSessionCwd}
               newSessionDraftRoot={activeProjectRoot ?? effectiveNewSessionCwd}
