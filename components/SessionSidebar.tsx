@@ -842,7 +842,12 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
   const handleDefaultCwd = useCallback(async (): Promise<string | null> => {
     try {
-      const res = await fetch("/api/default-cwd", { method: "POST" });
+      // Read the browser's local calendar on each click, including after a time zone change.
+      const now = new Date();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+      const day = String(now.getDate()).padStart(2, "0");
+      const date = `${now.getFullYear()}${month}${day}`;
+      const res = await fetch(`/api/default-cwd?date=${date}`, { method: "POST" });
       const data = await res.json().catch(() => ({})) as { cwd?: string; error?: string };
       if (!res.ok || data.error) return data.error ?? `HTTP ${res.status}`;
       if (!data.cwd) return "Workspace creation did not return a path";
