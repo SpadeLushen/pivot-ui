@@ -142,12 +142,15 @@ async function readTexts(path: string, generation: number) {
       if (generation !== state.generation) return null;
       const record = line.trim();
       if (!record) continue;
+      if (++count % 100 === 0) await yieldTurn();
       let entry;
       try { entry = JSON.parse(record); }
       catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
         if (!id) return null;
-        // An active writer may leave a partial final line. Retry the file later.
-        throw error;
+        // JSONL records are independent. A partial tail is read again when
+        // the writer finishes it and changes the file fingerprint.
+        continue;
       }
       if (!id) {
         // Extensions can store their own JSONL files alongside sessions.
@@ -160,7 +163,6 @@ async function readTexts(path: string, generation: number) {
         const text = textOnly(entry.message.content, role === "user");
         if (text) messages.push({ id: entry.id, text: text.toLowerCase() });
       }
-      if (++count % 100 === 0) await yieldTurn();
     }
   } finally { lines.close(); input.destroy(); }
   return id ? { id, messages } : null;

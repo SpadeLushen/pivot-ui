@@ -19,8 +19,10 @@ A background scan checks file size, mtime and ctime. Changed files are read
 asynchronously and replaced transactionally, only if their fingerprint remains
 stable. JSONL files without a valid session header, such as extension logs,
 are skipped. Deleted files are pruned. Completion events request a scan; a
-30-second timer covers external changes. Incomplete writes are retried on later
-scans.
+30-second timer covers external changes. After a valid session header, the
+indexer skips malformed JSON lines and indexes valid records on either side
+without modifying the session file. Completing a partial last line changes
+the file fingerprint, so the next scan picks it up.
 
 Lifecycle operations are serialized. Cancellation is awaited before rebuilding,
 moving or deleting. SQLite uses DELETE journaling so a closed cache is one file.
