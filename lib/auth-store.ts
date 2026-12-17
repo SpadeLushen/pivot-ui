@@ -39,6 +39,13 @@ async function readAuthData(path: string): Promise<Record<string, Credential>> {
   }
 }
 
+/** Read the same atomic snapshot as Pi without creating a file or resolving key commands. */
+export async function storedLlamaServer(agentDir: string): Promise<string | undefined> {
+  const entry = (await readAuthData(join(agentDir, "auth.json")))["llama.cpp"];
+  const url = entry?.type === "api_key" ? entry.env?.LLAMA_BASE_URL : undefined;
+  return typeof url === "string" ? url.trim() || undefined : undefined;
+}
+
 async function writeAuthData(path: string, data: Record<string, Credential>): Promise<void> {
   mkdirSync(dirname(path), { recursive: true });
   // Atomic write (tmp + rename) so concurrent readers never see a torn file;

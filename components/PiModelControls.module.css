@@ -1,0 +1,288 @@
+.searchRoot {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  background: var(--overlay-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  box-sizing: border-box;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-sizing: border-box;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+.searchBox:hover {
+  border-color: color-mix(in srgb, var(--text-muted) 42%, var(--border));
+}
+
+.searchBox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.searchIcon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  pointer-events: none;
+  transition: color 0.12s ease;
+}
+
+.searchBox:focus-within .searchIcon {
+  color: var(--accent);
+}
+
+.searchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.searchInput::placeholder {
+  color: var(--text-dim);
+}
+
+.searchInput:focus-visible {
+  outline: none;
+}
+
+.searchInput::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+.searchInput::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.modelLabel {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg-panel) 84%, transparent);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.modelLabelText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 6px 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.input::placeholder {
+  color: var(--text-dim);
+}
+
+.input:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-muted) 42%, var(--border));
+}
+
+.input:focus,
+.input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #dc2626;
+  overflow-wrap: anywhere;
+}
+
+:global(html.dark) .error {
+  color: #f87171;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saveButton,
+.removeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 5px 13px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.saveButton {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saveButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.saveButton:disabled {
+  background: var(--bg-panel);
+  border-color: var(--border);
+  color: var(--text-dim);
+  cursor: not-allowed;
+}
+
+.saveButton[aria-busy="true"] {
+  cursor: wait;
+}
+
+.removeButton {
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  color: #dc2626;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+:global(html.dark) .removeButton {
+  color: #ef4444;
+}
+
+.removeButton:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.removeButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px), (any-pointer: coarse) {
+  .searchBox {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+
+  .searchInput {
+    padding: 6px 0;
+  }
+
+  .input {
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+
+  .saveButton,
+  .removeButton {
+    min-height: 38px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 640px) {
+  .actions {
+    width: 100%;
+  }
+
+  .saveButton,
+  .removeButton {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .searchBox,
+  .searchIcon,
+  .input,
+  .saveButton,
+  .removeButton {
+    transition: none;
+  }
+}

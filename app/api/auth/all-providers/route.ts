@@ -1,3 +1,4 @@
+import { llamaSetup, LLAMA_ID } from "@/lib/llama-runtime";
 import { createPivotModelRuntime } from "@/lib/model-runtime";
 import { modelTypeCounts, type ModelTypeCounts } from "@/lib/model-catalog";
 
@@ -13,6 +14,7 @@ export async function GET() {
     displayName: string;
     configured: boolean;
     source?: string;
+    serverUrl?: string;
     modelCount: number;
     modelCounts: ModelTypeCounts;
     storedType?: "api_key" | "oauth";
@@ -37,5 +39,12 @@ export async function GET() {
     });
   }
 
+  const llama = await llamaSetup(runtime);
+  if (llama) {
+    const modelCounts = modelTypeCounts(runtime, LLAMA_ID);
+    result.push({ id: LLAMA_ID, displayName: LLAMA_ID, ...llama, modelCounts,
+      modelCount: modelCounts.chat + modelCounts.classifier + modelCounts.image,
+      storedType: credentials.get(LLAMA_ID) });
+  }
   return Response.json({ providers: result });
 }

@@ -5,6 +5,7 @@ import { cancelProviderLogin } from "@/lib/provider-login";
 import { notifyMcpConfigurationChanged } from "@/lib/session-resource-events";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { refreshModelCatalog } from "@/lib/model-catalog-refresh";
+import { checkLlamaServer, llamaServerUrl, llamaSetup, LLAMA_ID } from "@/lib/llama-runtime";
 import { modelTypeCounts } from "@/lib/model-catalog";
 
 export const dynamic = "force-dynamic";
@@ -15,29 +16,50 @@ type Params = { params: Promise<{ provider: string }> };
 export async function GET(_req: Request, { params }: Params) {
   const { provider } = await params;
   const runtime = await createPivotModelRuntime({}, provider === LEGACY_AZURE_PROVIDER);
+  const llama = provider === LLAMA_ID ? await llamaSetup(runtime) : undefined;
   const status = runtime.getProviderAuthStatus(provider);
   const displayName = runtime.getProvider(provider)?.name ?? provider;
   const modelCounts = modelTypeCounts(runtime, provider);
   const models = Object.values(modelCounts).reduce((sum, count) => sum + count, 0);
   const storedType = (await runtime.listCredentials()).find((credential) => credential.providerId === provider)?.type;
-  return NextResponse.json({ provider, displayName, configured: status.configured && !runtime.isUsingOAuth(provider), source: status.source, models, modelCounts, storedType });
+  return NextResponse.json({ provider, displayName, configured: status.configured && !runtime.isUsingOAuth(provider), source: status.source, models, modelCounts, storedType, ...llama });
 }
 
-// POST /api/auth/api-key/[provider]  body: { apiKey: string }
+// POST /api/auth/api-key/[provider] — llama.cpp also accepts a keyless server URL.
 export async function POST(req: Request, { params }: Params) {
   const { provider } = await params;
   try {
-    const { apiKey, replaceOAuth } = await req.json() as { apiKey?: string; replaceOAuth?: boolean };
-    if (!apiKey || typeof apiKey !== "string" || !apiKey.trim()) {
+    const { apiKey = "", replaceOAuth, serverUrl } = await req.json() as { apiKey?: string; replaceOAuth?: boolean; serverUrl?: string };
+    const url = provider === LLAMA_ID ? llamaServerUrl(serverUrl) : undefined;
+    if (provider === LLAMA_ID && serverUrl !== undefined && !url) {
+      return NextResponse.json({ error: "models.llamaInvalid" }, { status: 400 });
+    }
+    if (typeof apiKey !== "string" || (!url && !apiKey.trim())) {
       return NextResponse.json({ error: "apiKey is required" }, { status: 400 });
+    }
+    if (url && process.env.PI_OFFLINE === undefined) {
+      try { await checkLlamaServer(url, apiKey.trim(), req.signal); }
+      catch { return NextResponse.json({ error: "models.llamaFailed" }, { status: 400 }); }
     }
     const authStore = getAuthStore();
     await authStore.modify(provider, async (current) => {
       if (current?.type === "oauth" && replaceOAuth !== true) throw new Error("auth.replaceOAuth");
       cancelProviderLogin(provider);
+      if (url) {
+        const previous = current?.type === "api_key" ? current : undefined;
+        // URL normalization may collapse aliases such as /v1. Preserve a key only at the same endpoint.
+        const sameServer = llamaServerUrl(previous?.env?.LLAMA_BASE_URL) === url;
+        return { ...previous, type: "api_key", key: apiKey.trim() || (sameServer ? previous?.key : undefined),
+          env: { ...previous?.env, LLAMA_BASE_URL: url } };
+      }
       return current?.type === "api_key" ? { ...current, key: apiKey.trim() } : { type: "api_key", key: apiKey.trim() };
     });
     invalidateModelsCache();
+    if (url && process.env.PI_OFFLINE === undefined) {
+      const refreshed = await refreshModelCatalog(provider, { force: true }).catch(() => ({ ok: false }));
+      if (!refreshed.ok) notifyMcpConfigurationChanged();
+      return NextResponse.json({ success: true, refreshed: refreshed.ok });
+    }
     notifyMcpConfigurationChanged();
     if (provider === "openrouter") void refreshModelCatalog(provider).catch(() => undefined);
     return NextResponse.json({ success: true });

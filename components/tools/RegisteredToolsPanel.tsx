@@ -44,6 +44,7 @@ export function RegisteredToolsPanel({ snapshot, patches, codemode, withWorkspac
         {snapshot.orchestration.nativeState !== "available" && !snapshot.tools.some(tool => tool.name === "codemode") && <p className="tools-help">{t(`tools.native.${snapshot.orchestration.nativeState}`)}</p>}
         <p className="tools-description">{active.description}</p>
         {active.parameters !== undefined && <label className="tools-field">{t("tools.parameters")}<pre>{JSON.stringify(active.parameters, null, 2)}</pre></label>}
+        {active.outputSchema !== undefined && <label className="tools-field">{t("tools.outputSchema")}<pre>{JSON.stringify(active.outputSchema, null, 2)}</pre></label>}
       </> : <div className="tools-empty">{t("tools.noTools")}</div>}
     </div>
   </div>;

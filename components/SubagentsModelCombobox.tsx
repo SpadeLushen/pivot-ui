@@ -5,8 +5,10 @@ import { createPortal } from "react-dom";
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import styles from "./SubagentsSettings.module.css";
 import type { SubagentsCopy } from "@/lib/i18n/subagents";
+import { ModelLabel } from "./PiModelControls";
+import { searchModels, type ModelMetadata } from "@/lib/model-search";
 
-export interface SubagentModelCatalogEntry {
+export interface SubagentModelCatalogEntry extends ModelMetadata {
   provider: string;
   id: string;
   name: string;
@@ -26,7 +28,7 @@ interface SubagentsModelComboboxProps {
 }
 
 type ComboItem =
-  | { type: "model"; value: string; provider: string; id: string; name: string }
+  | ({ type: "model"; value: string } & SubagentModelCatalogEntry)
   | { type: "custom"; value: "__custom__" };
 
 export function splitModelRef(ref: string): { provider: string; id: string } {
@@ -75,21 +77,12 @@ export function SubagentsModelCombobox({
   const catalogHit = useMemo(() => findCatalogModel(models, trimmedValue), [models, trimmedValue]);
 
   const { items, grouped } = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const filtered: ComboItem[] = [];
     const groups = new Map<string, Array<{ item: Extract<ComboItem, { type: "model" }>; flatIdx: number }>>();
 
     // Group by provider while keeping each provider's models together in deterministic order.
     const byProvider = new Map<string, SubagentModelCatalogEntry[]>();
-    for (const m of models) {
-      if (q) {
-        const full = `${m.provider}/${m.id}`.toLowerCase();
-        const match =
-          full.includes(q) ||
-          m.name.toLowerCase().includes(q) ||
-          m.provider.toLowerCase().includes(q);
-        if (!match) continue;
-      }
+    for (const m of searchModels(models, query)) {
       const bucket = byProvider.get(m.provider);
       if (bucket) bucket.push(m);
       else byProvider.set(m.provider, [m]);
@@ -102,9 +95,7 @@ export function SubagentsModelCombobox({
         const item: Extract<ComboItem, { type: "model" }> = {
           type: "model",
           value: `${m.provider}/${m.id}`,
-          provider: m.provider,
-          id: m.id,
-          name: m.name,
+          ...m,
         };
         filtered.push(item);
         rendered.push({ item, flatIdx });
@@ -358,7 +349,7 @@ export function SubagentsModelCombobox({
                         onClick={() => chooseItem(flatIdx)}
                       >
                         <span className={styles.comboOptMain}>
-                          <span className={styles.comboOptTitle}>{item.name}</span>
+                          <span className={styles.comboOptTitle}>{item.name} {item.label && <ModelLabel label={item.label} />}</span>
                           <span className={styles.comboOptId}>{item.value}</span>
                         </span>
                         {selected && (

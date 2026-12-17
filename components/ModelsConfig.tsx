@@ -7,6 +7,7 @@ import { useDirectionalTransition } from "@/hooks/useDirectionalTransition";
 import { useBackdropDismiss } from "@/hooks/useBackdropDismiss";
 import { useI18n } from "@/lib/i18n";
 import type { CatalogModelType, ModelTypeCounts } from "@/lib/model-catalog";
+import { LlamaServerForm } from "./PiModelControls";
 import { ProviderModelCatalog } from "./ProviderModelCatalog";
 import { applyCatalogModel, withModelType, type ProviderCatalogModel } from "@/lib/provider-catalog";
 import { useProviderCatalog } from "@/hooks/useProviderCatalog";
@@ -54,6 +55,7 @@ const PROVIDER_ICONS: Record<string, { Icon: IconComponent; hasColor: boolean }>
   "openai":                 { Icon: OpenAIIcon,           hasColor: false },
   "openai-codex":           { Icon: OpenAIIcon,           hasColor: false },
   "google":                 { Icon: GoogleColorIcon,      hasColor: true },
+  "google-ai-ultra":        { Icon: GoogleColorIcon,      hasColor: true },
   "google-vertex":          { Icon: GoogleColorIcon,      hasColor: true },
   "ant-ling":               { Icon: AntGroupColorIcon,    hasColor: true },
   "deepseek":               { Icon: DeepSeekColorIcon,    hasColor: true },
@@ -103,11 +105,13 @@ interface OAuthProvider {
   loginLabel: string;
   storedType?: "api_key" | "oauth";
   supportsApiKey: boolean;
+  supportsRefresh?: boolean;
   modelCounts?: ModelTypeCounts;
 }
 
 interface ApiKeyProvider {
   id: string;
+  serverUrl?: string;
   displayName: string;
   configured: boolean;
   source?: string;
@@ -1097,7 +1101,7 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
           </button>
         ) : (
           <>
-            {provider.loggedIn && <button
+            {provider.loggedIn && provider.supportsRefresh !== false && <button
               onClick={handleRefreshModels}
               disabled={refreshingModels}
               aria-busy={refreshingModels}
@@ -1132,21 +1136,21 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
 
 function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRefresh: () => void }) {
   const { t } = useI18n();
+  const isLlama = provider.id === "llama.cpp";
+  const [serverUrl, setServerUrl] = useState(provider.serverUrl ?? "http://127.0.0.1:9931");
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
 
-  // Reset state when provider changes
+  // Keyed by provider ID; a refreshed address must not clear a catalog error.
   useEffect(() => {
-    setApiKey("");
-    setError(null);
-    setSavedOk(false);
-  }, [provider.id]);
+    setServerUrl(provider.serverUrl ?? "http://127.0.0.1:9931");
+  }, [provider.serverUrl]);
 
   const handleSave = useCallback(async () => {
-    if (!apiKey.trim()) return;
+    if (isLlama ? !serverUrl.trim() : !apiKey.trim()) return;
     if (provider.storedType === "oauth" && !window.confirm(t("auth.confirmReplaceOAuth", { provider: provider.displayName }))) return;
     setSaving(true);
     setError(null);
@@ -1155,13 +1159,15 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
       const res = await fetch(`/api/auth/api-key/${encodeURIComponent(provider.id)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: apiKey.trim(), replaceOAuth: provider.storedType === "oauth" }),
+        body: JSON.stringify({ apiKey: apiKey.trim(), replaceOAuth: provider.storedType === "oauth",
+          ...(isLlama ? { serverUrl: serverUrl.trim() } : {}) }),
       });
-      const d = await res.json() as { success?: boolean; error?: string };
+      const d = await res.json() as { success?: boolean; error?: string; refreshed?: boolean };
       if (!res.ok || d.error) {
         setError(t(d.error ?? "auth.credentialsWriteFailed"));
       } else {
         setApiKey("");
+        if (d.refreshed === false) setError(t("models.llamaRefreshFailed"));
         setSavedOk(true);
         setTimeout(() => setSavedOk(false), 2000);
         onRefresh();
@@ -1171,7 +1177,7 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
     } finally {
       setSaving(false);
     }
-  }, [apiKey, provider.id, provider.displayName, provider.storedType, onRefresh, t]);
+  }, [apiKey, isLlama, serverUrl, provider.id, provider.displayName, provider.storedType, onRefresh, t]);
 
   const handleRemove = useCallback(async () => {
     setRemoving(true);
@@ -1179,8 +1185,8 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
     try {
       const res = await fetch(`/api/auth/api-key/${encodeURIComponent(provider.id)}`, { method: "DELETE" });
       const d = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || d.error) setError(d.error ?? `HTTP ${res.status}`);
-      else onRefresh();
+      if (!res.ok || d.error) setError(t(d.error ?? "auth.credentialsWriteFailed"));
+      else { setApiKey(""); setSavedOk(false); onRefresh(); }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -1191,7 +1197,7 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <SectionTitle>API Key</SectionTitle>
+        <SectionTitle>{isLlama ? provider.displayName : "API Key"}</SectionTitle>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.configured ? "#4ade80" : "var(--border)", display: "inline-block" }} />
           <span style={{ fontSize: 11, color: provider.configured ? "#4ade80" : "var(--text-dim)" }}>
@@ -1201,6 +1207,12 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
       </div>
 
 
+      {isLlama ? <LlamaServerForm url={serverUrl} apiKey={apiKey} onUrl={setServerUrl} onKey={setApiKey}
+        onSave={handleSave} onRemove={provider.storedType === "api_key" ? handleRemove : undefined}
+        busy={saving || removing} error={error ?? ""}
+        canSave={!!serverUrl.trim() && !savedOk && (serverUrl.trim() !== provider.serverUrl || !!apiKey.trim())}
+        urlLabel={t("models.llamaUrl")} keyLabel={t("models.llamaKey")} removeLabel={t("general.remove")}
+        saveLabel={t(saving ? "models.saving" : savedOk ? "models.saved" : "general.save")} /> : <>
       <Field label="API Key">
         <div style={{ display: "flex", gap: 6 }}>
           <SecretTextInput
@@ -1250,6 +1262,7 @@ function ApiKeyDetail({ provider, onRefresh }: { provider: ApiKeyProvider; onRef
           {removing ? "Removing…" : "Disconnect"}
         </button>
       )}
+      </>}
     </div>
   );
 }
@@ -1413,7 +1426,7 @@ function AddProviderPicker({
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.displayName}</div>
-                    <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{p.modelCounts ? `${p.modelCounts.chat} chat · ${p.modelCounts.classifier} classifier · ${p.modelCounts.image} image` : `${p.modelCount} models`}</div>
+                    <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{p.id === "llama.cpp" ? t("models.llamaKey") : p.modelCounts ? `${p.modelCounts.chat} chat · ${p.modelCounts.classifier} classifier · ${p.modelCounts.image} image` : `${p.modelCount} models`}</div>
                   </div>
                   <ProviderIcon id={p.id} size={28} />
                 </button>

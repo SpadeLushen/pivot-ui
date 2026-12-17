@@ -3,7 +3,8 @@
 import type { ModelCatalogRefreshStatus } from "@/lib/model-refresh-types";
 import { useI18n } from "@/lib/i18n";
 
-export function ModelCatalogRefreshNotice({ status, refreshing, error, onRefresh }: {
+export function ModelCatalogRefreshNotice({ status, refreshing, error, onRefresh, openRouter = true }: {
+  openRouter?: boolean;
   status?: ModelCatalogRefreshStatus | null;
   refreshing: boolean;
   error?: string | null;
@@ -23,7 +24,7 @@ export function ModelCatalogRefreshNotice({ status, refreshing, error, onRefresh
           : t(refreshing || status?.state === "refreshing" ? "models.catalogRefreshing"
             : status?.state === "fresh" ? "models.catalogRefreshed" : "models.catalogCached")}
       </p>
-      <p style={{ margin: "4px 0 0", color: "var(--text-dim)", whiteSpace: "normal" }}>{t("models.openRouterCatalogBoundary")}</p>
+      {openRouter && <p style={{ margin: "4px 0 0", color: "var(--text-dim)", whiteSpace: "normal" }}>{t("models.openRouterCatalogBoundary")}</p>}
     </div>
   );
 }

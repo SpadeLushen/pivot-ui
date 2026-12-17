@@ -7,6 +7,7 @@ import { roleModel } from "./role-model";
 import { extensionInventory } from "./extensions";
 import { readBuiltinSettings } from "../builtin-extension-settings";
 import { nativeMcpExtensions, nativeProjectTrusted } from "../native-mcp-runtime";
+import { llamaExtension } from "../llama-runtime";
 import { createPivotModelRuntime } from "../model-runtime";
 import { pivotTypedModelsExtension, loadPivotTypedModels } from "../typed-model-runtime";
 import { workspaceToolExtension } from "../workspace-tool-extension";
@@ -59,7 +60,7 @@ export async function childServices(cwd:string,profile:Profile) {
   } };
   const services=await createAgentSessionServices({cwd,agentDir:dir,modelRuntime:runtime,
     settingsManager:SettingsManager.inMemory({}, {projectTrusted:trusted}),
-    resourceLoaderOptions:{noExtensions:true,additionalExtensionPaths:paths,extensionFactories:[...nativeMcpExtensions(),workspaceToolExtension(),pivotTypedModelsExtension(runtime,join(dir,"models.json")),guard],
+    resourceLoaderOptions:{noExtensions:true,additionalExtensionPaths:paths,extensionFactories:[...nativeMcpExtensions(),workspaceToolExtension(),llamaExtension(runtime,dir),pivotTypedModelsExtension(runtime,join(dir,"models.json")),guard],
       noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:!trusted,
       appendSystemPromptOverride:base=>[...base,profile.role.appendSystemPrompt,"Use subagent_inbox for the verbatim instructions your parent sent."]}});
   services.settingsManager=settings;

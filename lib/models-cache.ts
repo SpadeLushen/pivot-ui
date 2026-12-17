@@ -9,6 +9,7 @@ export interface ModelScopeDiagnosticDto {
 export interface ModelsData {
   modelScopeDiagnostics?: ModelScopeDiagnosticDto[];
   typedCatalog: TypedModelEntry[];
+  llamaConfigured?: boolean;
   catalogUnavailable?: boolean;
   catalogError?: string;
   models: Record<string, string>;

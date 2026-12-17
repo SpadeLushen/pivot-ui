@@ -16,7 +16,7 @@ export function codemodeValues(settings: { codemode?: unknown }) {
   const value = raw !== null && typeof raw === "object" ? raw as { mode?: unknown; inlineBudget?: unknown } : undefined;
   const budget = value?.inlineBudget;
   return { mode: value?.mode === "only" ? "only" as const : "on" as const,
-    inlineBudget: typeof budget === "number" && Number.isFinite(budget) && budget >= 0 ? budget : 3000 };
+    inlineBudget: typeof budget === "number" && Number.isFinite(budget) && budget >= 0 ? budget : 0 };
 }
 export function orchestrationFiles(cwd: string, trusted: boolean) {
   try {

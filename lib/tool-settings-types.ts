@@ -13,6 +13,7 @@ export interface ManagedToolInfo extends WorkspaceToolRule {
   sourceName?: string;
   ownerHidden: boolean;
   parameters?: unknown;
+  outputSchema?: unknown;
   sources: { enabled: SettingSource; exposure: SettingSource };
   overrides: ToolRuleOverrides;
   inherited: WorkspaceToolRule;

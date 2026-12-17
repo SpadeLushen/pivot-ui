@@ -17,10 +17,11 @@ export const dynamic = "force-dynamic";
 const modelNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 function compareModelEntries(
-  a: { id: string; name: string; provider: string },
-  b: { id: string; name: string; provider: string }
+  a: ModelPickerEntry,
+  b: ModelPickerEntry,
 ): number {
-  return modelNameCollator.compare(a.name || a.id, b.name || b.id)
+  return (a.rank ?? 0) - (b.rank ?? 0)
+    || modelNameCollator.compare(a.name || a.id, b.name || b.id)
     || modelNameCollator.compare(a.provider, b.provider)
     || modelNameCollator.compare(a.id, b.id);
 }
@@ -45,6 +46,8 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   modelList = visible.map((m) => ({
     id: m.id,
     name: m.name,
+    rank: m.rank,
+    label: m.label,
     provider: m.provider,
     virtual: m.api === VIRTUAL_CHAT_API,
     contextWindow: knownModelLimit(m.contextWindow),
@@ -71,7 +74,8 @@ async function loadModels(cwd: string): Promise<ModelsData> {
     defaultModel = { provider: selected.provider, modelId: selected.id };
   }
 
-  return { typedCatalog, modelScopeDiagnostics: scope.diagnostics, catalogUnavailable: !!runtime.getError(),
+  const llamaConfigured = !!runtime.getRegisteredNativeProvider("llama.cpp") && runtime.hasConfiguredAuth("llama.cpp");
+  return { typedCatalog, llamaConfigured, modelScopeDiagnostics: scope.diagnostics, catalogUnavailable: !!runtime.getError(),
     ...(runtime.getError() ? { catalogError: "models.configurationInvalid" } : {}), models: Object.fromEntries(nameMap), modelList, defaultModel, defaultThinkingLevel, thinkingLevels, thinkingLevelMaps, subagentThinkingLevelOverrides };
 }
 
@@ -103,6 +107,7 @@ export async function GET(req: Request) {
   try {
     const data = await loadModelsWithCache(cwd, () => loadModels(cwd));
     return Response.json({ ...data,
+      ...(data.llamaConfigured ? { llamaCatalog: modelCatalogRefreshStatus("llama.cpp", cwd) } : {}),
       ...(data.typedCatalog.some((model) => model.provider === "openrouter" && model.configured)
         ? { openRouterCatalog: modelCatalogRefreshStatus("openrouter", cwd) } : {}),
     });

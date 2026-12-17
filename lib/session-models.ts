@@ -1,4 +1,5 @@
 import { VIRTUAL_MODEL_STATE_ENTRY, type VirtualModelStateData } from "@earendil-works/pi-coding-agent";
+import type { ModelMetadata } from "./model-search";
 import type { SessionEntry } from "./types";
 import { successfulResponseModel, VIRTUAL_CHAT_API } from "./response-model";
 export interface SelectedModel {
@@ -12,7 +13,7 @@ export interface RoutedModel extends SelectedModel {
   api?: string;
   thinkingLevel?: string;
 }
-export interface ModelPickerEntry {
+export interface ModelPickerEntry extends ModelMetadata {
   id: string;
   name: string;
   provider: string;

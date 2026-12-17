@@ -1,6 +1,6 @@
 import type { AgentMessage, NestedToolCalls, ToolResultView } from "./types";
 
-export type NestedCallStatus = "running" | "ok" | "error" | "unfinished";
+export type NestedCallStatus = "running" | "ok" | "error" | "unfinished" | "cancelled";
 export interface NestedCallNode {
   id: string;
   name: string;
@@ -247,6 +247,26 @@ export function displayedNestedGroup(rootId: string, summary: NestedToolCalls | 
     ...call, preview: observed.get(call.id)?.call.preview, previewOmitted: observed.get(call.id)?.call.previewOmitted,
     previewTruncated: observed.get(call.id)?.call.previewTruncated,
   })).sort((a, b) => (observed.get(a.id)?.index ?? MAX_CALLS) - (observed.get(b.id)?.index ?? MAX_CALLS)) };
+}
+
+/** Pending namespace failures happen before executeTool, so they have no nestedCalls entry.
+ * The SDK reuses root/? while waiting AND executing. Never count running placeholders. */
+export function withCodemodeFailures(rootId: string, group: NestedCallGroup | undefined, details: unknown): NestedCallGroup | undefined {
+  if (!object(details) || !Array.isArray(details.calls)) return group;
+  const calls = [...(group?.calls ?? [])];
+  let complete = group?.complete ?? true;
+  for (const [index, row] of details.calls.entries()) {
+    if (!object(row) || row.id !== `${rootId}/?` || typeof row.name !== "string" ||
+        (row.status !== "error" && row.status !== "cancelled")) continue;
+    if (calls.length >= MAX_CALLS) { complete = false; break; }
+    calls.push({
+      id: `${rootId}/pending:${index}`, parentId: rootId, name: clippedText(row.name, 256), status: row.status,
+      error: typeof row.error === "string" ? clippedText(row.error, 500) : undefined,
+      durationMs: typeof row.durationMs === "number" && Number.isFinite(row.durationMs) && row.durationMs >= 0 ? row.durationMs : undefined,
+    });
+  }
+  if (complete && calls.length === (group?.calls.length ?? 0)) return group;
+  return { calls, complete, uncertain: group?.uncertain ?? false, finalized: group?.finalized ?? true };
 }
 
 export interface NestedTreeRow { node: NestedCallNode; depth: number; orphan: boolean; hasChildren: boolean }

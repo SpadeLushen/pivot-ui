@@ -10,6 +10,8 @@ import { usePreferences } from "@/lib/preferences-context";
 import { modelVisibilityKey } from "@/lib/model-visibility";
 import { buildAmbiguousModelProviders } from "@/lib/model-display";
 import { ModelLabel } from "./ModelLabel";
+import { ModelLabel as SourceLabel, ModelSearch } from "./PiModelControls";
+import { searchModels, type ModelMetadata } from "@/lib/model-search";
 import { clearDraft, getDraft, setDraft, type ChatDraftAttachment } from "@/lib/draft-store";
 import {
   buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
@@ -89,7 +91,7 @@ export interface Props {
   onPacksChanged?: () => void;
 }
 
-interface ModelOption {
+interface ModelOption extends ModelMetadata {
   provider: string;
   modelId: string;
   name: string;
@@ -290,6 +292,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const modelControlsDisabled = missingCwd || isStreaming || isInputSending || isModelSelectionPending;
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
   const [modelDropdownRect, setModelDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const hasOpenRouterCatalog = !!openRouterCatalog;
   useEffect(() => {
@@ -1173,7 +1176,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   // Build model options: prefer modelList (has provider info), fallback to modelNames
   const allModelOptions: ModelOption[] = useMemo(() => {
     if (modelList && modelList.length > 0) {
-      return modelList.map((m) => ({ provider: m.provider, modelId: m.id, name: m.name, virtual: m.virtual })).sort(compareModelOptions);
+      return modelList.map((m) => ({ provider: m.provider, modelId: m.id, name: m.name, virtual: m.virtual, label: m.label, rank: m.rank })).sort(compareModelOptions);
     }
     return Object.entries(modelNames ?? {}).map(([key, name]) => {
       const separator = key.indexOf(":");
@@ -1189,9 +1192,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   )), [allModelOptions]);
 
   // Filter only picker choices: hidden models can remain active in existing sessions.
-  const hiddenModels = new Set(preferences["hidden-models"]);
-  const modelOptions = allModelOptions.filter((option) =>
-    !hiddenModels.has(modelVisibilityKey(option.provider, option.modelId)));
+  const hiddenModelKeys = preferences["hidden-models"];
+  const modelOptions = useMemo(() => {
+    const hidden = new Set(hiddenModelKeys);
+    return searchModels(allModelOptions.filter(option =>
+      !hidden.has(modelVisibilityKey(option.provider, option.modelId))), modelQuery);
+  }, [allModelOptions, hiddenModelKeys, modelQuery]);
 
   // Group options by provider, preserving insertion order
   const modelsByProvider: { provider: string; options: ModelOption[] }[] = [];
@@ -1983,6 +1989,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     onClick={(e) => {
                       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                       setModelDropdownRect({ top: rect.top, left: rect.left, width: rect.width });
+                      setModelQuery("");
                       setModelDropdownOpen((v) => !v);
                     }}
                     disabled={modelControlsDisabled}
@@ -2032,7 +2039,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       ? { left: 8, right: 8, maxWidth: "calc(100vw - 16px)" }
                       : { left: modelDropdownRect.left, width: "max-content", minWidth: modelDropdownRect.width };
                     return (
-                      <div ref={modelDropdownPanelRef} className="overlay-surface" style={{
+                      <div ref={modelDropdownPanelRef} className="overlay-surface" onKeyDown={event => {
+                        if (event.key === "Escape") {
+                          event.stopPropagation();
+                          setModelDropdownOpen(false);
+                          dropdownRef.current?.querySelector("button")?.focus();
+                        }
+                      }} style={{
                       position: "fixed",
                       bottom,
                       ...panelPos,
@@ -2040,12 +2053,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
                       overflow: "hidden", maxHeight: maxH, overflowY: "auto",
                       }}>
+                      <ModelSearch value={modelQuery} onChange={setModelQuery} placeholder={t("models.searchModels")} autoFocus={!isMobile} />
                       {openRouterCatalog && onRefreshModels && <ModelCatalogRefreshNotice
                         status={openRouterCatalog} refreshing={modelsRefreshing} error={modelsRefreshError}
                         onRefresh={() => { void onRefreshModels(true); }} />}
                       {modelCatalogError && <p role="alert" style={{ padding: "8px 12px", maxWidth: 380, whiteSpace: "normal", color: "var(--text-muted)", fontSize: 12 }}>{t(modelCatalogError)}</p>}
                       <ModelScopeNotice diagnostics={modelScopeDiagnostics} />
-                      {!modelOptions.length && <p style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12 }}>{t("models.noAvailableModels")}</p>}
+                      {!modelOptions.length && <p style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12 }}>{t(modelQuery.trim() ? "models.noMatchingCatalogModels" : "models.noAvailableModels")}</p>}
                       {modelsByProvider.map((group, gi) => (
                         <div key={group.provider}>
                           {(modelsByProvider.length > 1) && (
@@ -2081,6 +2095,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                                   ? <Check size={10} strokeWidth={2} aria-hidden="true" style={{ color: "var(--accent)", flexShrink: 0 }} />
                                   : <span style={{ width: 10, flexShrink: 0 }} />}
                                 {opt.name}
+                                {opt.label && <SourceLabel label={opt.label} />}
                                 {opt.virtual && <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("chat.virtualModel")}</span>}
                               </button>
                             );

@@ -2,6 +2,7 @@ import { createAgentSessionServices, getAgentDir, ModelRuntime, SettingsManager 
 import { azureProvider } from "@earendil-works/pi-ai/providers/azure";
 import { join } from "node:path";
 import { nativeMcpExtensions, nativeProjectTrusted, publishMcpLoad } from "./native-mcp-runtime";
+import { llamaExtension } from "./llama-runtime";
 import { workspaceToolExtension } from "./workspace-tool-extension";
 import { assertSdkChatConfiguration, readModelConfigUnlocked, withModelConfigLock } from "./model-config-store";
 import { installPivotTypedModels, loadPivotTypedModels, pivotTypedModelsExtension } from "./typed-model-runtime";
@@ -74,7 +75,7 @@ async function buildPivotAgentSessionServices(
   if (options.modelRuntime) await enableLegacyAzure(modelRuntime, requested);
   const services = await createAgentSessionServices({ ...options, agentDir, settingsManager, modelRuntime,
     resourceLoaderOptions: { ...options.resourceLoaderOptions,
-      extensionFactories: [...nativeMcpExtensions(), workspaceToolExtension(),
+      extensionFactories: [...nativeMcpExtensions(), workspaceToolExtension(), llamaExtension(modelRuntime, agentDir),
         pivotTypedModelsExtension(modelRuntime, join(agentDir, "models.json")),
         { name: "pivot-resource-diagnostics", factory: (pi) => {
           // Also cover reloads initiated by an extension rather than the wrapper.

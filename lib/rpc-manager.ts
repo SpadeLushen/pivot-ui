@@ -898,6 +898,8 @@ export class AgentSessionWrapper {
         if (command.thinkingLevel !== undefined && !isThinkingLevelOption(command.thinkingLevel)) {
           throw new Error("Invalid thinking level");
         }
+        // A newly configured router may still be joining this idle session's registry.
+        if (provider === "llama.cpp" && !this.isRunning()) await this.ensureWorkspacePacksReloaded();
         const registry = this.inner.modelRuntime;
         if (provider === LEGACY_AZURE_PROVIDER) await enableLegacyAzure(registry, true);
         const model = registry.getModel(provider, modelId);

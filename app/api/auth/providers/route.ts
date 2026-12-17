@@ -20,6 +20,7 @@ export async function GET() {
         storedType,
         modelCounts: modelTypeCounts(runtime, p.id),
         supportsApiKey: !!p.auth.apiKey,
+        supportsRefresh: !!p.refreshModels,
       };
     })
   );

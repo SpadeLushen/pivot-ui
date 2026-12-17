@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { searchModels } from "@/lib/model-search";
+import { ModelSearch, ModelLabel } from "./PiModelControls";
 import { Eye, EyeOff } from "lucide-react";
 import { usePreferences } from "@/lib/preferences-context";
 import { modelVisibilityKey } from "@/lib/model-visibility";
@@ -37,6 +39,8 @@ export function ProviderModelCatalog({ providerId }: { providerId: string }) {
     }
   };
   const [models, setModels] = useState<TypedModelEntry[]>([]);
+  const [query, setQuery] = useState("");
+  const matches = query.trim() ? searchModels(models, query) : models;
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<ModelCatalogRefreshStatus | null>(null);
@@ -46,18 +50,19 @@ export function ProviderModelCatalog({ providerId }: { providerId: string }) {
     const response = await fetch("/api/models", { signal });
     if (!response.ok) throw new Error("Catalog unavailable");
     const data = await response.json() as { typedCatalog?: TypedModelEntry[]; catalogUnavailable?: boolean;
-      catalogError?: string; openRouterCatalog?: ModelCatalogRefreshStatus };
+      catalogError?: string; openRouterCatalog?: ModelCatalogRefreshStatus; llamaCatalog?: ModelCatalogRefreshStatus };
     signal.throwIfAborted();
     if (revision !== readRevision.current) return;
     // Sort only when loading the catalog so visibility edits keep rows in place.
     const hidden = new Set(hiddenModelsRef.current);
     const isHidden = (model: TypedModelEntry) => model.type === "chat"
       && hidden.has(modelVisibilityKey(model.provider, model.id));
-    setModels((data.typedCatalog ?? []).filter((model) => model.provider === providerId)
-      .sort((a, b) => Number(isHidden(a)) - Number(isHidden(b))));
+    const catalog = (data.typedCatalog ?? []).filter((model) => model.provider === providerId);
+    setModels(searchModels(catalog, "").sort((a, b) => Number(isHidden(a)) - Number(isHidden(b))));
     setUnavailable(!!data.catalogUnavailable || !Array.isArray(data.typedCatalog));
     setError(data.catalogError ?? null);
-    setStatus(providerId === "openrouter" ? data.openRouterCatalog ?? null : null);
+    setStatus(providerId === "openrouter" ? data.openRouterCatalog ?? null
+      : providerId === "llama.cpp" ? data.llamaCatalog ?? null : null);
   }, [providerId]);
   const { refresh, refreshing, refreshError } = useModelCatalogRefresh(providerId, undefined, reload);
   useEffect(() => {
@@ -78,21 +83,23 @@ export function ProviderModelCatalog({ providerId }: { providerId: string }) {
       <summary style={{ cursor: "pointer" }}>{t("models.catalogModels")} ({models.length})</summary>
       <p style={{ color: "var(--text-dim)" }}>{t("models.catalogStatus")}</p>
       {unavailable && <p role="status">{error ? t(error) : t("models.catalogUnavailable")}</p>}
-      {status && <ModelCatalogRefreshNotice status={status} refreshing={refreshing} error={refreshError}
+      {status && <ModelCatalogRefreshNotice openRouter={providerId === "openrouter"} status={status} refreshing={refreshing} error={refreshError}
         onRefresh={() => { void refresh(true); }} />}
       {models.some((model) => model.type === "chat") && (
         <p style={{ color: "var(--text-muted)" }}>{t("models.visibilityHelp")}</p>
       )}
       {visibilityError && <p role="alert" style={{ color: "#f87171" }}>{t("models.visibilitySaveFailed")}</p>}
+      {models.length > 0 && <ModelSearch value={query} onChange={setQuery} placeholder={t("models.searchModels")} />}
+      {query.trim() && !matches.length && <p role="status">{t("models.noMatchingCatalogModels")}</p>}
       <div>
-        {models.map((model) => {
+        {matches.map((model) => {
           const hidden = hiddenModels.has(modelVisibilityKey(model.provider, model.id));
           const action = t(hidden ? "models.showModel" : "models.hideModel", { name: model.name });
           return (
             <div key={JSON.stringify([model.type, model.provider, model.id])}
               style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
               <strong>{model.type}</strong>
-              <span title={model.id} style={{ flex: 1, overflowWrap: "anywhere" }}>{model.name} · {model.id}</span>
+              <span title={model.id} style={{ flex: 1, overflowWrap: "anywhere" }}>{model.name} {model.label && <ModelLabel label={model.label} />} · {model.id}</span>
               <span style={{ color: "var(--text-dim)", flexShrink: 0 }}>{t(`models.catalog.${model.availability}`)}</span>
               {model.type === "chat" && (
                 <button type="button" onClick={() => { void toggleVisibility(model); }}

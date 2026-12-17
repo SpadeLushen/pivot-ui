@@ -72,7 +72,7 @@ export async function readToolsSnapshot(cwd: string, live?: AgentSessionLike,
       overrides: stored.overrides[tool.name] ?? {},
       inherited: { enabled: !ownerHidden && (stored.globalRules[tool.name]?.enabled ?? true),
         exposure: ownerHidden ? "hidden" : stored.globalRules[tool.name]?.exposure ?? original },
-      parameters: tool.parameters,
+      parameters: tool.parameters, outputSchema: tool.outputSchema,
       ...(live ? { runtime: { active: active!.has(tool.name), callable: callable?.has(tool.name) ?? null,
         exposure: tool.exposure ?? "direct", declared: null } } : {}) };
   });

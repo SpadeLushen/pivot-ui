@@ -11,7 +11,7 @@ import type { ToolResultView } from "@/lib/types";
 export function NestedCallSummary({ group }: { group: NestedCallGroup }) {
   const { t } = useI18n();
   const parts = [t("nested.count", { count: group.calls.length })];
-  for (const status of ["running", "ok", "error", "unfinished"] as const) {
+  for (const status of ["running", "ok", "error", "cancelled", "unfinished"] as const) {
     const count = group.calls.filter((call) => call.status === status).length;
     if (count) parts.push(t(`nested.${status}Count`, { count }));
   }

@@ -194,7 +194,10 @@ export function extractModelsPayload(payload: unknown): {
     if (seen.has(key)) continue;
     seen.add(key);
     const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : id;
-    models.push({ provider, id, name });
+    models.push({ provider, id, name,
+      ...(typeof m.label === "string" && m.label ? { label: m.label } : {}),
+      ...(typeof m.rank === "number" && Number.isFinite(m.rank) ? { rank: m.rank } : {}),
+    });
   }
 
   const thinkingLevels: Record<string, string[]> = {};

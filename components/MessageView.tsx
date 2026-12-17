@@ -8,7 +8,7 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ModelLabel } from "./ModelLabel";
 import { ToolResultContent } from "./ToolResultContent";
 import { NestedCallSummary, NestedCallTrail, NestedToolCalls } from "./NestedToolCalls";
-import { displayedNestedGroup, type NestedCallGroup } from "@/lib/nested-tool-state";
+import { displayedNestedGroup, withCodemodeFailures, type NestedCallGroup } from "@/lib/nested-tool-state";
 import {
   areSubagentChildMapsEqual,
   resolveSubagentToolDisplay,
@@ -1014,7 +1014,10 @@ function ToolCallBlock({ block, result, nestedGroup, subagentChildren, liveTools
   const isEditTool = isEditToolName(block.toolName);
   const isCodemode = block.toolName.split(".").at(-1) === "codemode";
   const subagentDisplay = resolveSubagentToolDisplay(block.toolName, input, result, subagentChildren);
-  const group = useMemo(() => displayedNestedGroup(block.toolCallId, result?.nestedCalls, nestedGroup), [block.toolCallId, result?.nestedCalls, nestedGroup]);
+  const group = useMemo(() => {
+    const nested = displayedNestedGroup(block.toolCallId, result?.nestedCalls, nestedGroup);
+    return isCodemode ? withCodemodeFailures(block.toolCallId, nested, result?.details) : nested;
+  }, [block.toolCallId, result?.nestedCalls, result?.details, nestedGroup, isCodemode]);
   const hasNested = Boolean(group && (group.calls.length || !group.complete));
   const usage = result?.usage ? summarizeUsage(result.usage) : null;
   const cost = recordedCost(result?.usage);

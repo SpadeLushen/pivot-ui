@@ -3,9 +3,11 @@ import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
 import { knownModelLimit, VIRTUAL_CHAT_API } from "./response-model";
+import type { ModelMetadata } from "./model-search";
 
 export type CatalogModelType = ModelType;
-export interface TypedModelEntry {
+
+export interface TypedModelEntry extends ModelMetadata {
   type: CatalogModelType;
   provider: string;
   id: string;
@@ -51,7 +53,7 @@ export function runtimeCatalog(runtime: ModelRuntime, excluded = new Set<string>
     if (type === "chat" && excluded.has(key)) continue;
     const configured = runtime.getProviderAuthStatus(model.provider).configured;
     entries.set(key, {
-      type, provider: model.provider, id: model.id, name: model.name,
+      type, provider: model.provider, id: model.id, name: model.name, rank: model.rank, label: model.label,
       input: [...model.input], configured,
       ...(type === "chat" ? { virtual: model.api === VIRTUAL_CHAT_API,
         contextWindow: knownModelLimit("contextWindow" in model ? model.contextWindow : undefined),
