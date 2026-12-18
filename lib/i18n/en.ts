@@ -219,6 +219,9 @@ const en: Record<string, string> = {
   "settings.enterBehaviorDescription": "Choose what plain Enter does while the agent is running. Alt+Enter always queues a follow-up, and Shift+Enter still inserts a newline.",
   "settings.enterBehaviorSteer": "Steer (interrupt and inject now)",
   "settings.enterBehaviorFollowUp": "Follow-up (send after completion)",
+  "settings.sessionLinks": "Session links",
+  "settings.ctrlClickLinks": "Require Ctrl+Click to open links",
+  "settings.ctrlClickLinksError": "Could not save link settings. Try again.",
 
   // Models config
   "models.title": "Models",
@@ -624,6 +627,12 @@ const en: Record<string, string> = {
   "chat.stopAgent": "Stop Agent",
   "chat.switchToSteer": "Switch this message to Steer",
   "chat.switchToFollowUp": "Switch this message to Follow-up",
+  "chat.linkHint": "Ctrl+Click to open link",
+  "chat.linkOpen": "Open",
+  "chat.copyLinkText": "Copy link text",
+  "chat.copyLinkAddress": "Copy link address",
+  "chat.copyFilePath": "Copy file path",
+  "chat.linkCopyFailed": "Copy failed",
 
   // Session info
   "session.info": "Session Info",

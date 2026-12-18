@@ -160,8 +160,9 @@ export function useChatViewport({
     if (!container) return;
     let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 || !(event.target instanceof Element) ||
-          event.target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      if (event.button !== 0 || !(event.target instanceof Element)) return;
+      const selectingLink = container.hasAttribute("data-guard-links") && event.target.closest("a[href], .markdown-inline-file");
+      if (!selectingLink && event.target.closest("button, a, input, textarea, select, [contenteditable]")) return;
       clearTimeout(releaseTimer);
       selectionPointerDownRef.current = true;
       selectionPausedRef.current = true;

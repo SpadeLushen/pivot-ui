@@ -325,6 +325,7 @@ export async function GET(
       return NextResponse.json({
         isFile: stat.isFile(),
         isDir: stat.isDirectory(),
+        nativePath: stat.isFile() ? path.normalize(filePath) : undefined,
         size: stat.isFile() ? stat.size : undefined,
         language: stat.isFile() ? getLanguage(filePath) : undefined,
       });

@@ -115,6 +115,7 @@ export function parsePreferencePatch(value: unknown): { patch: PreferencePatch }
       case "turn-tps-enabled":
       case "cost-enabled":
       case "fork-hierarchy-enabled":
+      case "session-links-require-ctrl":
         if (typeof item !== "boolean") return { error: `Invalid preference: ${key}` };
         patch[key] = item;
         break;

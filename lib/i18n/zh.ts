@@ -221,6 +221,9 @@ const zh: Record<string, string> = {
   "settings.enterBehaviorDescription": "选择 Agent 运行期间普通 Enter 的行为。Alt+Enter 始终排队为 Follow-up，Shift+Enter 仍然换行。",
   "settings.enterBehaviorSteer": "Steer（立即引导并注入）",
   "settings.enterBehaviorFollowUp": "Follow-up（完成后发送）",
+  "settings.sessionLinks": "会话链接",
+  "settings.ctrlClickLinks": "按住 Ctrl 点击才能打开链接",
+  "settings.ctrlClickLinksError": "无法保存链接设置，请重试。",
 
   // Models config
   "models.title": "模型",
@@ -626,6 +629,12 @@ const zh: Record<string, string> = {
   "chat.stopAgent": "停止 Agent",
   "chat.switchToSteer": "将此消息切换为 Steer",
   "chat.switchToFollowUp": "将此消息切换为 Follow-up",
+  "chat.linkHint": "按住 Ctrl 点击以打开链接",
+  "chat.linkOpen": "打开",
+  "chat.copyLinkText": "复制链接文字",
+  "chat.copyLinkAddress": "复制链接地址",
+  "chat.copyFilePath": "复制文件路径",
+  "chat.linkCopyFailed": "复制失败",
 
   // Session info
   "session.info": "会话信息",

@@ -12,6 +12,7 @@ import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref } from "@/lib/file-links";
 import { markdownRehypePlugins, markdownRemarkPlugins } from "@/lib/markdown";
 import { useI18n } from "@/lib/i18n";
+import { SessionFileLink, useSessionLink } from "./SessionLinks";
 
 interface MarkdownBodyProps {
   children: string;
@@ -111,9 +112,9 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
             const filePath = onOpenFile ? resolveLocalFileHref(raw.trim(), cwd) : null;
             if (filePath && onOpenFile) {
               return (
-                <button type="button" className="markdown-inline-code markdown-inline-file" onClick={() => onOpenFile(filePath)} title={`Open ${filePath}`}>
+                <SessionFileLink address={raw.trim()} className="markdown-inline-code markdown-inline-file" onClick={() => onOpenFile(filePath)} title={`Open ${filePath}`}>
                   {children}
-                </button>
+                </SessionFileLink>
               );
             }
             return (
@@ -128,31 +129,29 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
           pre({ children }) {
             return <>{children}</>;
           },
-          a({ href, children, ...props }) {
-            // `node` is react-markdown metadata, not a DOM attribute.
+          a: function SessionLink({ href, children, ...props }) {
             delete props.node;
-            if (inline) return <span className="markdown-inline-link">{children}</span>;
             const filePath = onOpenFile ? resolveLocalFileHref(href, cwd) : null;
-            const openFile = onOpenFile;
-            if (!filePath || !openFile) {
-              return (
-                <a href={href} {...props} target="_blank" rel="noopener noreferrer">
-                  {children}
-                </a>
-              );
-            }
-
-            const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+            const openFile = filePath && onOpenFile ? () => onOpenFile(filePath) : undefined;
+            const link = useSessionLink(href ?? "", openFile);
+            if (inline || !href) return <span className="markdown-inline-link">{children}</span>;
+            const activateLink = (event: MouseEvent<HTMLAnchorElement>) => {
               if (event.defaultPrevented || event.button !== 0) return;
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               const target = event.currentTarget.getAttribute("target");
               if (target && target !== "_self") return;
               event.preventDefault();
-              openFile(filePath);
+              openFile?.();
             };
-
+            const destination = filePath ? {} : { target: "_blank", rel: "noopener noreferrer" };
             return (
-              <a href={href} {...props} onClick={handleClick}>
+              <a
+                href={href}
+                {...props}
+                {...destination}
+                {...link}
+                onClick={!link && openFile ? activateLink : undefined}
+              >
                 {children}
               </a>
             );

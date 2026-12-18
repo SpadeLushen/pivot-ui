@@ -29,6 +29,7 @@ export interface UserPreferences {
   "idle-timeout-enabled": boolean;
   "idle-timeout-minutes": number;
   "enter-behavior": EnterBehavior;
+  "session-links-require-ctrl": boolean;
   "time-format": TimeFormat;
   "default-workspace-parent": string;
   "workspace-picker-start-directory": string;
@@ -52,6 +53,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   "idle-timeout-enabled": true,
   "idle-timeout-minutes": 10,
   "enter-behavior": "followUp",
+  "session-links-require-ctrl": true,
   "time-format": "24",
   "default-workspace-parent": "~/pivot-default-workspaces",
   "workspace-picker-start-directory": "",
@@ -88,6 +90,7 @@ export function normalizePreferences(value: unknown): UserPreferences {
     "idle-timeout-enabled": raw["idle-timeout-enabled"] !== false,
     "idle-timeout-minutes": isIdleMinutes(raw["idle-timeout-minutes"]) ? raw["idle-timeout-minutes"] : DEFAULT_PREFERENCES["idle-timeout-minutes"],
     "enter-behavior": raw["enter-behavior"] === "steer" ? "steer" : DEFAULT_PREFERENCES["enter-behavior"],
+    "session-links-require-ctrl": raw["session-links-require-ctrl"] !== false,
     "time-format": raw["time-format"] === "12" ? "12" : DEFAULT_PREFERENCES["time-format"],
     "session-search-enabled": raw["session-search-enabled"] === true,
     "session-search-path": typeof raw["session-search-path"] === "string" && raw["session-search-path"].trim()

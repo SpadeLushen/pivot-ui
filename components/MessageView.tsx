@@ -5,6 +5,7 @@ import { ZoomableImage } from "./ZoomableImage";
 import { memo, useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { ArrowDown, Check, ChevronDown, Copy, File as FileIcon, FileText, GitFork, Undo2 } from "lucide-react";
 import { MarkdownBody } from "./MarkdownBody";
+import { SessionFileLink } from "./SessionLinks";
 import { ModelLabel } from "./ModelLabel";
 import { ToolResultContent } from "./ToolResultContent";
 import { NestedCallSummary, NestedCallTrail, NestedToolCalls } from "./NestedToolCalls";
@@ -260,8 +261,8 @@ function FileTagBlock({ name, content, onOpenFile }: { name: string; content: st
           <FileIcon size={13} strokeWidth={1.8} aria-hidden="true" style={{ color: "var(--accent)", flexShrink: 0 }} />
         )}
         {isSavedPath ? (
-          <button
-            type="button"
+          <SessionFileLink
+            address={content}
             className="markdown-inline-code markdown-inline-file"
             onClick={() => onOpenFile?.(content)}
             title={`Open ${content}`}
@@ -277,7 +278,7 @@ function FileTagBlock({ name, content, onOpenFile }: { name: string; content: st
             }}
           >
             {name}
-          </button>
+          </SessionFileLink>
         ) : (
           <span
             title={name}

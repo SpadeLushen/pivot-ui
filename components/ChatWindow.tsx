@@ -6,6 +6,7 @@ import type { AgentMessage, AssistantContentBlock, AssistantMessage, ExtensionSt
 import { normalizeCustomPanelLines, parseAnsiLine } from "@/lib/ansi";
 import { countToolCallBlocks, getDisplayableAssistantBlocks, splitFinalAssistantBlocks } from "@/lib/message-display";
 import { MessageView } from "./MessageView";
+import { SessionLinkScope } from "./SessionLinks";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { InteractionHeader, InteractionChoice } from "./InteractionSurface";
 import { SessionInteractionDock } from "./SessionInteractionDock";
@@ -17,6 +18,7 @@ import { useAudio } from "@/hooks/useAudio";
 import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useI18n } from "@/lib/i18n";
+import { usePreferences } from "@/lib/preferences-context";
 import type { EnterBehavior, TimeFormat } from "@/lib/preferences-types";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { SessionData } from "@/lib/session-detail";
@@ -180,6 +182,8 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
     });
   }, []);
   const { t } = useI18n();
+  const { preferences } = usePreferences();
+  const guardLinks = preferences["session-links-require-ctrl"];
   const { soundEnabled, onSoundToggle, playDoneSound, unlockAudio } = useAudio();
   const isMobile = useIsMobile();
   // The dialog's background interaction includes both messages and their minimap.
@@ -471,7 +475,12 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
           </div>
         </div>
         <div ref={messageListRegionRef} className="relative flex flex-1 overflow-hidden">
-        <div ref={scrollContainerRef} className="chat-message-scroll flex-1 overflow-y-auto pt-4 [scrollbar-width:none]">
+        <div
+          ref={scrollContainerRef}
+          className="chat-message-scroll flex-1 overflow-y-auto pt-4 [scrollbar-width:none]"
+          data-guard-links={guardLinks || undefined}
+        >
+          <SessionLinkScope enabled={guardLinks} cwd={messageCwd} sessionId={currentSessionId} notify={addNotice}>
           <div style={{ padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div style={{ maxWidth: 820, margin: "0 auto" }}>
               <ExtensionWidgets widgets={aboveEditorWidgets} />
@@ -683,6 +692,7 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
             <div ref={messagesEndRef} />
             </div>
           </div>
+          </SessionLinkScope>
         </div>
           {isMobile ? null : (
             <ChatMinimap

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Palette, SunMoon, Globe, Cpu, Database, ChartNoAxesCombined, GitFork, Keyboard, Clock, Bot, X } from "lucide-react";
+import { Palette, SunMoon, Globe, Cpu, Database, ChartNoAxesCombined, GitFork, Keyboard, Clock, Bot, Link2, X } from "lucide-react";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useBackdropDismiss } from "@/hooks/useBackdropDismiss";
@@ -12,6 +12,7 @@ import type { TimeFormat } from "@/lib/preferences-types";
 import { ModelsConfigTab } from "./ModelsConfig";
 import { ModelHttpTimeoutSettings } from "./ModelHttpTimeoutSettings";
 import { IdleTimeoutSettings } from "./IdleTimeoutSettings";
+import { SettingsHeading } from "./SettingsHeading";
 import { StorageSettings } from "./StorageSettings";
 import { SubagentsSettings } from "./SubagentsSettings";
 import { getSubagentsCopy } from "@/lib/i18n/subagents";
@@ -44,6 +45,19 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
   const [tabDirection, setTabDirection] = useState<"forward" | "backward">("forward");
   const tabContentRef = useDirectionalTransition(activeTab, tabDirection);
   const { preferences, updatePreferences } = usePreferences();
+  const requireCtrlForLinks = preferences["session-links-require-ctrl"];
+  const [linkSaveState, setLinkSaveState] = useState<"idle" | "saving" | "error">("idle");
+
+  const handleLinkPreferenceChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    setLinkSaveState("saving");
+    try {
+      await updatePreferences({ "session-links-require-ctrl": event.currentTarget.checked });
+      setLinkSaveState("idle");
+    } catch {
+      setLinkSaveState("error");
+    }
+  };
+
   const [forkHierarchyError, setForkHierarchyError] = useState(false);
   const [savingForkHierarchy, setSavingForkHierarchy] = useState(false);
 
@@ -546,6 +560,22 @@ export function SettingsModal({ onClose, onModelsChanged, showTps, onTpsToggle, 
                     );
                   })}
                 </div>
+              </section>
+
+              {/* Session links */}
+              <section style={{ marginTop: 32, fontSize: 13 }}>
+                <SettingsHeading icon={Link2}>{t("settings.sessionLinks")}</SettingsHeading>
+                <label htmlFor="settings-ctrl-click-links" className="settings-enable">
+                  <input
+                    id="settings-ctrl-click-links"
+                    type="checkbox"
+                    checked={requireCtrlForLinks}
+                    disabled={linkSaveState === "saving"}
+                    onChange={handleLinkPreferenceChange}
+                  />
+                  {t("settings.ctrlClickLinks")}
+                </label>
+                {linkSaveState === "error" && <p role="alert">{t("settings.ctrlClickLinksError")}</p>}
               </section>
               <IdleTimeoutSettings />
               <ModelHttpTimeoutSettings />

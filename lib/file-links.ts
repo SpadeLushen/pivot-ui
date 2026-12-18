@@ -74,6 +74,21 @@ function fileUrlToPath(href: string): string | null {
   }
 }
 
+function resolveRelativePath(relative: string, baseDir: string, root: string): string | null {
+  const base = normalizeFilePathSlashes(baseDir).replace(/\/+$/, "");
+  const path = stripLineSuffix(normalizeLocalPath(`${base}/${relative}`));
+  return isPathInside(path, root) ? path : null;
+}
+
+// A link menu can check even extensionless names (e.g. Makefile) because it
+// verifies the candidate with stat. Inline code still uses the stricter heuristic.
+export function resolveWorkspaceRelativeHref(href: string, cwd?: string): string | null {
+  if (!cwd) return null;
+  const relative = safeDecode(href.split(/[?#]/, 1)[0].trim()).replace(/\\/g, "/");
+  if (!relative || /^(?:\/|~\/|[a-z][a-z0-9+.-]*:)/i.test(relative) || relative.endsWith("/")) return null;
+  return resolveRelativePath(relative, cwd, cwd);
+}
+
 export function resolveLocalFileHref(
   href: string | undefined,
   baseDir?: string,
@@ -85,7 +100,6 @@ export function resolveLocalFileHref(
   if (!cleanHref) return null;
 
   let candidate: string | null = null;
-  let candidateKind: "absolute" | "relative" | null = null;
   const decodedHref = safeDecode(cleanHref);
   const isBackslashUncPath = decodedHref.startsWith("\\\\");
   const normalizedHref = normalizeFilePathSlashes(decodedHref);
@@ -99,21 +113,11 @@ export function resolveLocalFileHref(
 
   if (lowerHref.startsWith("file:")) {
     candidate = fileUrlToPath(normalizedHref);
-    candidateKind = candidate ? "absolute" : null;
-  } else if (/^[a-zA-Z]:\//.test(normalizedHref)) {
+  } else if (/^[a-zA-Z]:\//.test(normalizedHref) || normalizedHref.startsWith("/")) {
     candidate = normalizedHref;
-    candidateKind = "absolute";
-  } else if (normalizedHref.startsWith("/")) {
-    candidate = normalizedHref;
-    candidateKind = "absolute";
   } else if (baseDir && looksLikeRelativeFileHref(normalizedHref)) {
-    candidate = `${normalizeFilePathSlashes(baseDir).replace(/\/+$/, "")}/${normalizedHref}`;
-    candidateKind = "relative";
+    return resolveRelativePath(normalizedHref, baseDir, relativeRoot ?? baseDir);
   }
 
-  if (!candidate) return null;
-
-  const filePath = stripLineSuffix(normalizeLocalPath(candidate));
-  if (candidateKind === "relative" && relativeRoot && !isPathInside(filePath, relativeRoot)) return null;
-  return filePath;
+  return candidate ? stripLineSuffix(normalizeLocalPath(candidate)) : null;
 }
