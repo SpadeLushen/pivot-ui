@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentMessage } from "@/lib/types";
 import {
   captureScrollDistance,
@@ -13,6 +13,10 @@ import { getCompletionScrollAllowed, isAtScrollTail, shouldFollowScrollTailOnRes
 const PROGRAMMATIC_SCROLL_IGNORE_MS = 700;
 const USER_SCROLL_INTENT_MS = 1200;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ", "Space", "Spacebar"]);
+
+function messageScrollTop(container: HTMLDivElement, message: HTMLDivElement) {
+  return message.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16;
+}
 
 type UseChatViewportOptions = {
   messageCount: number;
@@ -98,10 +102,32 @@ export function useChatViewport({
     const container = scrollContainerRef.current;
     const message = lastUserMessageRef.current;
     if (!container || !message) return;
-    const top = message.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
     scrollTailPinnedRef.current = false;
     ignoreProgrammaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_IGNORE_MS;
-    container.scrollTo({ top: top - 16, behavior: "smooth" });
+    container.scrollTo({ top: messageScrollTop(container, message), behavior: "smooth" });
+  }, []);
+
+  const jumpToMessage = useCallback((message: HTMLDivElement) => {
+    const container = scrollContainerRef.current;
+    if (!container?.contains(message)) return;
+    const top = messageScrollTop(container, message);
+    container.scrollTo({ top, behavior: "instant" });
+    // A deliberate jump takes precedence over auto-follow, even before the scroll event.
+    ignoreProgrammaticScrollUntilRef.current = 0;
+    const atTail = isAtScrollTail(container.scrollHeight, container.scrollTop, container.clientHeight);
+    scrollTailPinnedRef.current = atTail;
+    completionScrollAllowedRef.current = atTail;
+  }, []);
+
+  // The chat sentinel and the minimap share one prepend and one scroll anchor.
+  const loadEarlier = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !sentinelRef.current) return false;
+    if (prevScrollDistanceRef.current === null) {
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+      setVisibleCount((current) => getNextVisibleCount(current));
+    }
+    return true;
   }, []);
 
   useEffect(() => {
@@ -109,15 +135,13 @@ export function useChatViewport({
     const container = scrollContainerRef.current;
     if (!sentinel || !container) return;
     const observer = new IntersectionObserver((entries) => {
-      if (!entries[0]?.isIntersecting) return;
-      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-      setVisibleCount((current) => getNextVisibleCount(current));
+      if (entries[0]?.isIntersecting) loadEarlier();
     }, { root: container, threshold: 0 });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [messageCount, visibleCount]);
+  }, [messageCount, visibleCount, loadEarlier]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prevScrollDistanceRef.current === null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -307,7 +331,10 @@ export function useChatViewport({
     pinnedVisibleStart,
     rememberVisibleStart,
     sentinelRef,
+    loadEarlier,
     scrollContainerRef,
+    markUserScrollIntent,
+    jumpToMessage,
     messagesEndRef,
     lastUserMessageRef,
   };

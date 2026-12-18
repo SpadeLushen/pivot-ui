@@ -233,7 +233,10 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
   // prompt even though loading stays false. Reattach selection listeners then.
   const isEmptyNew = isNew && messages.length === 0 && !streamState.isStreaming && !agentRunning;
   const showWelcome = isEmptyNew && !extensionInteraction;
-  const { workspaceRef, visibleCount, pinnedVisibleStart, rememberVisibleStart, sentinelRef, scrollContainerRef, messagesEndRef, lastUserMessageRef } = useChatViewport({
+  const {
+    workspaceRef, visibleCount, pinnedVisibleStart, rememberVisibleStart, sentinelRef, loadEarlier,
+    scrollContainerRef, markUserScrollIntent, jumpToMessage, messagesEndRef, lastUserMessageRef,
+  } = useChatViewport({
     messageCount: messages.length,
     streamingMessage: streamState.streamingMessage,
     agentRunning,
@@ -317,7 +320,7 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
 
   const visibleMessages = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  const messageRefs = useMessageRefs(visibleMessages.length);
+  const messageRefs = useMessageRefs(visibleMessages.length + (streamState.streamingMessage ? 1 : 0));
 
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const currentSessionId = session?.id ?? sessionIdRef.current ?? undefined;
@@ -680,7 +683,10 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
               );
             })()}
             {streamState.isStreaming && streamState.streamingMessage && (
-              <MessageView key={`stream-${promptGeneration}`} message={streamState.streamingMessage as AgentMessage} isStreaming subagentChildren={subagentChildren} modelNames={modelNames} modelProviders={modelProviders} cwd={messageCwd} onOpenFile={onOpenFile} showTps={showTps} showCost={showCost} hour12={hour12} sessionId={currentSessionId} timingRevision={timings.revision} liveThinking={timings.liveThinking} runningThinking={timings.runningThinking} liveTools={timings.liveTools} runningTools={timings.runningTools} />
+              <div key={`stream-${promptGeneration}`}
+                ref={(el) => { messageRefs.current[visibleMessages.length] = el; }}>
+                <MessageView message={streamState.streamingMessage as AgentMessage} isStreaming subagentChildren={subagentChildren} modelNames={modelNames} modelProviders={modelProviders} cwd={messageCwd} onOpenFile={onOpenFile} showTps={showTps} showCost={showCost} hour12={hour12} sessionId={currentSessionId} timingRevision={timings.revision} liveThinking={timings.liveThinking} runningThinking={timings.runningThinking} liveTools={timings.liveTools} runningTools={timings.runningTools} />
+              </div>
             )}
 
             {agentRunning && !streamState.streamingMessage && (
@@ -699,6 +705,10 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
               messages={messages}
               streamingMessage={streamState.streamingMessage}
               scrollContainer={scrollContainerRef}
+              visibleCount={visibleCount}
+              onLoadEarlier={loadEarlier}
+              onScrollIntent={markUserScrollIntent}
+              onJumpToMessage={jumpToMessage}
               messageRefs={messageRefs}
             />
           )}

@@ -1,0 +1,98 @@
+.card {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--card-color, var(--border));
+  border-radius: 4px;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  opacity: 0.45;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: opacity 0.1s ease, border-color 0.1s ease;
+}
+
+.card:focus-visible {
+  border-color: var(--card-color, var(--overlay-border));
+  color: var(--text);
+  opacity: 1;
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 1px;
+}
+
+.text {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card[data-active="true"] {
+  border-color: var(--card-color, var(--overlay-border));
+  color: var(--text);
+  opacity: 1;
+}
+
+.detail {
+  --body-max-width: min(480px, max(0px, var(--detail-width, 480px)));
+  position: absolute;
+  top: 0;
+  right: 100%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(var(--body-max-width) + var(--card-gap, 6px));
+  padding-right: var(--card-gap, 6px);
+  pointer-events: auto;
+  transform: translateY(min(0px, calc(var(--space-below, 100%) - 100%)));
+}
+
+.fullText {
+  box-sizing: border-box;
+  min-width: min(160px, var(--body-max-width));
+  min-height: 22px;
+  max-height: var(--card-height, 60vh);
+  padding: 6px 9px 7px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--card-color, var(--overlay-border)) 65%, var(--overlay-border));
+  border-left: 3px solid var(--card-color, var(--overlay-border));
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-shadow: var(--shadow-float);
+  cursor: auto;
+  user-select: text;
+}
+
+@media (max-width: 768px) {
+  .fullText {
+    padding: 5px 8px 6px;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}
