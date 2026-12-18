@@ -9,6 +9,18 @@ export interface SessionSearchStatus {
   revision: number;
 }
 
+export interface SessionMessagePreview {
+  before: string;
+  match: string;
+  after: string;
+}
+
+export interface SessionSearchResult {
+  ids: string[];
+  previews?: Record<string, SessionMessagePreview>;
+  status: SessionSearchStatus;
+}
+
 export type SessionSearchAction =
   | { action: "enable" | "disable" | "rebuild" }
   | { action: "check-path"; path: string }

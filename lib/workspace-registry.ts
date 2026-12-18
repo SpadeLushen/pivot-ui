@@ -1,5 +1,5 @@
 import type { SessionInfo } from "./types";
-import { sessionTitle } from "./session-display";
+import { rankSessionMatches, sessionTitle } from "./session-display";
 
 export interface WorkspaceRecord {
   path: string;
@@ -28,27 +28,40 @@ export interface WorkspaceGroup {
 
 /** Match the whole phrase (including spaces), not separate search tokens. */
 export function matchingWorkspaceSessions(sessions: readonly SessionInfo[], query: string, contentMatches: ReadonlySet<string> = new Set()): Map<string, SessionInfo[]> {
-  const phrase = query.trim().toLocaleLowerCase();
   const byWorkspace = new Map<string, SessionInfo[]>();
-  if (!phrase) return byWorkspace;
-  for (const session of sessions) {
-    if (!contentMatches.has(session.id) && !sessionTitle(session).toLocaleLowerCase().includes(phrase)) continue;
+  if (!query.trim()) return byWorkspace;
+  for (const session of rankSessionMatches(sessions, query, contentMatches)) {
     const root = session.projectRoot ?? session.cwd;
     const matches = byWorkspace.get(root) ?? [];
     matches.push(session);
     byWorkspace.set(root, matches);
   }
-  for (const matches of byWorkspace.values()) {
-    matches.sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
-  }
   return byWorkspace;
 }
 
-export function groupWorkspaces(entries: readonly WorkspaceEntry[], query: string, mode: "status" | "tag", sessionPaths: ReadonlySet<string> = new Set()): WorkspaceGroup[] {
-  const phrase = query.trim().toLocaleLowerCase();
-  const matches = entries.filter((entry) => sessionPaths.has(entry.path) || [entry.tag, entry.name, entry.path]
-    .some((value) => value.toLocaleLowerCase().includes(phrase)))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.path.localeCompare(b.path));
+export function groupWorkspaces(
+  entries: readonly WorkspaceEntry[],
+  query: string,
+  mode: "status" | "tag",
+  sessionMatches: ReadonlyMap<string, readonly SessionInfo[]> | ReadonlySet<string> = new Map(),
+): WorkspaceGroup[] {
+  const phrase = query.trim().toLowerCase();
+  function rank(entry: WorkspaceEntry) {
+    if (entry.name.toLowerCase().includes(phrase)) return 0;
+    if (entry.path.toLowerCase().includes(phrase)) return 1;
+    if (sessionMatches.has(entry.path)) {
+      // Sessions are title-first, so the first hit determines the workspace rank.
+      const best = "get" in sessionMatches && sessionMatches.get(entry.path)?.[0];
+      return best && sessionTitle(best).toLowerCase().includes(phrase) ? 2 : 3;
+    }
+    return entry.tag.toLowerCase().includes(phrase) ? 4 : -1;
+  }
+  const matches = entries.map((entry) => ({ entry, rank: rank(entry) }))
+    .filter((item) => item.rank >= 0)
+    .sort((a, b) => a.rank - b.rank
+      || a.entry.name.localeCompare(b.entry.name, undefined, { sensitivity: "base", numeric: true })
+      || a.entry.path.localeCompare(b.entry.path))
+    .map(({ entry }) => entry);
   if (mode === "status") {
     return [
       { key: "active", entries: matches.filter((entry) => !entry.removed) },
@@ -57,7 +70,7 @@ export function groupWorkspaces(entries: readonly WorkspaceEntry[], query: strin
   }
   const tags = [...new Set(matches.map((entry) => entry.tag))]
     .sort((a, b) => !a ? 1 : !b ? -1 : a.localeCompare(b));
-  // Each tag has one non-collapsible section. Keep the name order within
+  // Each tag has one non-collapsible section. Keep search order within
   // each status, with archived workspaces at the end of that same section.
   return tags.map((tag) => {
     const tagged = matches.filter((entry) => entry.tag === tag);

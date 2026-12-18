@@ -6,7 +6,7 @@ import { Archive, Bot, Box, Check, ChevronDown, ChevronRight, Copy, Folder, Fold
 import type { SessionInfo } from "@/lib/types";
 import type { UnreadSessions, UnreadSnapshot } from "@/lib/session-unread";
 import { UnreadStateRecoveryNotice } from "./UnreadStateRecoveryNotice";
-import { formatRelativeTime, sessionTitle } from "@/lib/session-display";
+import { formatRelativeTime, rankSessionMatches, sessionTitle } from "@/lib/session-display";
 import { copyText } from "@/lib/clipboard";
 import { loadLastChat } from "@/lib/last-session";
 import { getWorkspaceActivity, type WorkspaceActivity } from "@/lib/workspace-activity";
@@ -485,7 +485,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const listedSessions=useMemo(()=>showChildren?allSessions:allSessions.filter(s=>!s.subagent),[allSessions,showChildren]);
-  const search = useSessionSearch(listedSessions, searchQuery);
+  const search = useSessionSearch(searchQuery);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
@@ -1124,12 +1124,17 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
     </div>
   );
 
-  const filteredSessions = selectedProject
-    ? search.matches.filter((s) => (s.projectRoot ?? s.cwd) === selectedProject)
-    : search.matches;
+  const filteredSessions = useMemo(() => {
+    const scoped = selectedProject
+      ? listedSessions.filter((s) => (s.projectRoot ?? s.cwd) === selectedProject)
+      : listedSessions;
+    return search.phrase ? rankSessionMatches(scoped, search.phrase, search.contentIds) : scoped;
+  }, [listedSessions, selectedProject, search.phrase, search.contentIds]);
 
-  // Only the display changes; retain the recorded Fork relationships.
-  const sessionTree = buildSessionTree(filteredSessions.filter(s=>showChildren||!s.subagent), !search.phrase && preferences["fork-hierarchy-enabled"], !search.phrase && childLayout==="branch");
+  // Search is flat and already ranked; the normal tree sorts by activity.
+  const sessionTree = search.phrase
+    ? filteredSessions.map((session) => ({ session, children: [] }))
+    : buildSessionTree(filteredSessions, preferences["fork-hierarchy-enabled"], childLayout === "branch");
 
   return (
     <>

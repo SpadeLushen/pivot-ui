@@ -8,10 +8,11 @@ import { setImmediate as yieldTurn } from "node:timers/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readPreferences, updatePreferences } from "./preferences";
 import { resolveDefaultWorkspaceParent } from "./default-workspace-parent";
-import type { SessionSearchAction, SessionSearchStatus } from "./session-search-types";
+import { messagePreview, searchableMessageText } from "./session-search-text";
+import type { SessionMessagePreview, SessionSearchAction, SessionSearchResult, SessionSearchStatus } from "./session-search-types";
 
 const APPLICATION_ID = 0x50565353;
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 interface SearchState {
   db?: DatabaseSync;
   path?: string;
@@ -78,8 +79,8 @@ async function connect(path: string): Promise<DatabaseSync> {
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     if (!present) db.exec("PRAGMA application_id=" + APPLICATION_ID);
     const version = db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version !== 0 && version !== SCHEMA_VERSION) throw new Error("Unsupported search cache version");
-    initialize(db);
+    if (version !== 0 && version !== 1 && version !== SCHEMA_VERSION) throw new Error("Unsupported search cache version");
+    initialize(db, version === 1);
     await chmod(path, 0o600);
     state.db = db;
     state.path = path;
@@ -90,18 +91,23 @@ async function connect(path: string): Promise<DatabaseSync> {
     throw error;
   }
 }
-function initialize(db: DatabaseSync) {
+function initialize(db: DatabaseSync, rebuild: boolean) {
+  // V1 lost original casing and message order. Invalidate fingerprints too,
+  // so the normal background scan repopulates unchanged session files.
   db.exec(`
+    BEGIN IMMEDIATE;
+    ${rebuild ? "DROP TABLE messages; DELETE FROM sessions;" : ""}
     CREATE TABLE IF NOT EXISTS sessions (
       path TEXT PRIMARY KEY, id TEXT NOT NULL,
       modified REAL NOT NULL, changed REAL NOT NULL, bytes INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS messages (
       path TEXT NOT NULL REFERENCES sessions(path) ON DELETE CASCADE,
-      entry_id TEXT NOT NULL, text TEXT NOT NULL,
-      PRIMARY KEY (path, entry_id)
+      position INTEGER NOT NULL, text TEXT NOT NULL, original TEXT,
+      PRIMARY KEY (path, position)
     );
-    PRAGMA user_version=1;
+    PRAGMA user_version=${SCHEMA_VERSION};
+    COMMIT;
   `);
 }
 async function sessionFiles(): Promise<string[]> {
@@ -124,16 +130,9 @@ async function sessionFiles(): Promise<string[]> {
   }
   return files;
 }
-function textOnly(content: unknown, user: boolean): string {
-  const texts = typeof content === "string" ? [content] : Array.isArray(content)
-    ? content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text as string) : [];
-  // Attachments (including legacy inline file contents) are not message text.
-  return texts.map((text) => user
-    ? text.replace(/<file\b[^>]*>[\s\S]*?<\/file>/gi, "") : text).join("\n").trim();
-}
 async function readTexts(path: string, generation: number) {
   let id = "";
-  const messages: { id: string; text: string }[] = [];
+  const messages: string[] = [];
   const input = createReadStream(path, { encoding: "utf8" });
   const lines = createInterface({ input, crlfDelay: Infinity });
   let count = 0;
@@ -160,8 +159,8 @@ async function readTexts(path: string, generation: number) {
       }
       const role = entry?.message?.role;
       if (entry?.type === "message" && typeof entry.id === "string" && (role === "user" || role === "assistant")) {
-        const text = textOnly(entry.message.content, role === "user");
-        if (text) messages.push({ id: entry.id, text: text.toLowerCase() });
+        const text = searchableMessageText(entry.message.content, role === "user");
+        if (text) messages.push(text);
       }
     }
   } finally { lines.close(); input.destroy(); }
@@ -179,13 +178,16 @@ async function indexFile(db: DatabaseSync, path: string, generation: number) {
   if (content) replaceSession(db, path, after, content);
   else db.prepare("DELETE FROM sessions WHERE path=?").run(path);
 }
-function replaceSession(db: DatabaseSync, path: string, file: { mtimeMs: number; ctimeMs: number; size: number }, content: { id: string; messages: { id: string; text: string }[] }) {
+function replaceSession(db: DatabaseSync, path: string, file: { mtimeMs: number; ctimeMs: number; size: number }, content: { id: string; messages: string[] }) {
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare("DELETE FROM sessions WHERE path=?").run(path);
     db.prepare("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)").run(path, content.id, file.mtimeMs, file.ctimeMs, file.size);
-    const insert = db.prepare("INSERT OR REPLACE INTO messages VALUES (?, ?, ?)");
-    for (const item of content.messages) insert.run(path, item.id, item.text);
+    const insert = db.prepare("INSERT INTO messages (path, position, text, original) VALUES (?, ?, ?, ?)");
+    for (const [position, original] of content.messages.entries()) {
+      const text = original.toLowerCase();
+      insert.run(path, position, text, original === text ? null : original);
+    }
     db.exec("COMMIT");
   } catch (error) { db.exec("ROLLBACK"); throw error; }
 }
@@ -248,25 +250,36 @@ export async function sessionSearchStatus() {
   requestSessionSearchSync();
   return serialized(snapshot);
 }
-export async function searchSessionText(query: string): Promise<{ ids: string[]; status: SessionSearchStatus }> {
+export async function searchSessionText(query: string, includePreviews = false): Promise<SessionSearchResult> {
   requestSessionSearchSync();
   return serialized(async () => {
     const preferences = readPreferences();
     const ids: string[] = [];
+    const previews: Record<string, SessionMessagePreview> | undefined = includePreviews ? Object.create(null) : undefined;
     if (preferences["session-search-enabled"]) {
       const db = await connect(databasePath(preferences["session-search-path"]));
       const rows = db.prepare("SELECT path, id FROM sessions").all();
-      const match = db.prepare("SELECT 1 FROM messages WHERE path=? AND instr(text, ?) > 0 LIMIT 1");
+      const match = db.prepare(includePreviews
+        ? "SELECT coalesce(original, text) AS body FROM messages WHERE path=? AND instr(text, ?) > 0 ORDER BY position DESC LIMIT 1"
+        : "SELECT 1 FROM messages WHERE path=? AND instr(text, ?) > 0 LIMIT 1");
       const phrase = query.trim().toLowerCase();
       // Yield between groups of sessions so a full scan does not monopolize
       // the server event loop. Lifecycle operations wait on this queue.
       for (let index = 0; index < rows.length; index++) {
         const row = rows[index];
-        if (match.get(String(row.path), phrase)) ids.push(String(row.id));
+        const hit = match.get(String(row.path), phrase);
+        if (hit) {
+          const id = String(row.id);
+          ids.push(id);
+          if (previews) {
+            const preview = messagePreview(String(hit.body), phrase);
+            if (preview) previews[id] = preview;
+          }
+        }
         if (index % 16 === 15) await yieldTurn();
       }
     }
-    return { ids, status: await snapshot() };
+    return { ids, previews, status: await snapshot() };
   });
 }
 async function stopIndexing() {

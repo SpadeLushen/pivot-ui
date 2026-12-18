@@ -13,7 +13,9 @@ preferences patch API.
 Only user/assistant message text is cached, across saved branches. Thinking,
 tool records, images and user `<file>…</file>` attachment blocks are excluded.
 The cache stores lowercase text for literal, Unicode-aware case-insensitive
-substring matching. No model requests or attachment parsing are performed.
+substring matching, plus the original text when it differs and the message's
+position in the JSONL file. Version 1 caches rebuild automatically on first
+use. No model requests or attachment parsing are performed.
 
 A background scan checks file size, mtime and ctime. Changed files are read
 asynchronously and replaced transactionally, only if their fingerprint remains
@@ -31,7 +33,14 @@ copying for cross-volume moves, and retains the source until the new copy is
 validated and its path saved. Disabling clears text before attempting deletion;
 filesystem errors are reported without changing original session files.
 
-Both search surfaces debounce for 500 ms, keep title matching available when
+The sidebar and All workspaces debounce for 500 ms, keep title matching available when
 content search is disabled, and ignore obsolete requests. Sidebar results stay
-within the selected workspace. All workspaces also matches workspace metadata.
-Indexing progress warns that content results may be incomplete.
+within the selected workspace. Both surfaces list matching session titles
+before message-only hits, newest modified first within each tier.
+
+Within each status/tag group, All workspaces ranks workspaces by their best
+hit: name, path, session title, message, then tag-only. Ties use workspace
+name and path. Only this view requests `previews=1`: for each session with
+a message hit, it shows one line around the match in the last matching
+message in file order, even when the title also matches. Indexing progress
+warns that content results may be incomplete.

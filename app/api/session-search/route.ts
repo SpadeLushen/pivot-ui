@@ -7,9 +7,10 @@ const headers = { "Cache-Control": "no-store" };
 
 export async function GET(request: Request) {
   try {
-    const query = new URL(request.url).searchParams.get("q");
+    const params = new URL(request.url).searchParams;
+    const query = params.get("q");
     if (query && query.length > 1000) throw new Error("Search query is too long");
-    return Response.json(query?.trim() ? await searchSessionText(query) : await sessionSearchStatus(), { headers });
+    return Response.json(query?.trim() ? await searchSessionText(query, params.get("previews") === "1") : await sessionSearchStatus(), { headers });
   } catch (error) {
     return Response.json({ error: String(error) }, { status: 500, headers });
   }

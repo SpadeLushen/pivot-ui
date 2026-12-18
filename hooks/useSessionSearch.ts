@@ -2,15 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePreferences } from "@/lib/preferences-context";
-import { sessionTitle } from "@/lib/session-display";
-import type { SessionInfo } from "@/lib/types";
-import type { SessionSearchStatus } from "@/lib/session-search-types";
+import type { SessionSearchResult } from "@/lib/session-search-types";
 
-export function useSessionSearch(sessions: SessionInfo[], query: string) {
+export function useSessionSearch(query: string, includePreviews = false) {
   const { preferences } = usePreferences();
   const enabled = preferences["session-search-enabled"];
   const [phrase, setPhrase] = useState("");
-  const [result, setResult] = useState<{ query: string; path: string; ids: string[]; indexing: boolean; error: string }>({
+  const [result, setResult] = useState<{ query: string; path: string; ids: string[]; previews?: SessionSearchResult["previews"]; indexing: boolean; error: string }>({
     query: "", path: "", ids: [], indexing: false, error: "",
   });
   useEffect(() => {
@@ -26,13 +24,13 @@ export function useSessionSearch(sessions: SessionInfo[], query: string) {
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        const response = await fetch("/api/session-search?q=" + encodeURIComponent(phrase), {
+        const response = await fetch("/api/session-search?q=" + encodeURIComponent(phrase) + (includePreviews ? "&previews=1" : ""), {
           signal: controller.signal, cache: "no-store",
         });
-        const data = await response.json() as { ids?: string[]; status?: SessionSearchStatus; error?: string };
+        const data = await response.json() as Partial<SessionSearchResult> & { error?: string };
         if (!response.ok) throw new Error(data.error ?? String(response.status));
         if (controller.signal.aborted) return;
-        setResult({ query: phrase, path: preferences["session-search-path"], ids: data.ids ?? [], indexing: data.status?.indexing ?? false, error: data.status?.error ?? "" });
+        setResult({ query: phrase, path: preferences["session-search-path"], ids: data.ids ?? [], previews: data.previews, indexing: data.status?.indexing ?? false, error: data.status?.error ?? "" });
         timer = setTimeout(() => void load(), data.status?.indexing ? 2000 : 15_000);
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -42,16 +40,11 @@ export function useSessionSearch(sessions: SessionInfo[], query: string) {
     };
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [phrase, enabled, preferences["session-search-path"]]);
+  }, [phrase, enabled, includePreviews, preferences["session-search-path"]]);
   const current = enabled && result.query === phrase && result.path === preferences["session-search-path"] ? result : null;
-  const matches = useMemo(() => {
-    if (!phrase) return sessions;
-    const ids = new Set(current?.ids ?? []);
-    const needle = phrase.toLowerCase();
-    return sessions.filter((session) => ids.has(session.id) || sessionTitle(session).toLowerCase().includes(needle));
-  }, [sessions, phrase, current]);
+  const contentIds = useMemo(() => new Set(current?.ids), [current]);
   return {
-    phrase, matches, enabled,
+    phrase, contentIds, enabled, previews: current?.previews,
     indexing: current?.indexing ?? false,
     error: current?.error ?? "",
     pending: query.trim() !== phrase || Boolean(enabled && phrase && !current),
