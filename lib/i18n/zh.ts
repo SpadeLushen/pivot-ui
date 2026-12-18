@@ -545,6 +545,7 @@ const zh: Record<string, string> = {
   "chat.uploadFile": "上传文件",
   "chat.collapseDetails": "收起详情",
   "chat.expandDetails": "展开详情",
+  "chat.searchMessages": "搜索本会话消息",
   "chat.noticeDetails": "详情",
   "chat.noticeDetailsTitle": "消息详情",
   "chat.stopGeneration": "停止生成",

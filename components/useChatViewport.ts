@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentMessage } from "@/lib/types";
+import { findChatSearchRange, highlightChatSearchRange } from "./chat-search-target";
 import {
   captureScrollDistance,
   getNextVisibleCount,
@@ -36,6 +37,7 @@ export function useChatViewport({
   promptGeneration,
 }: UseChatViewportOptions) {
   const [visibleCount, setVisibleCount] = useState(VISIBLE_PAGE_SIZE);
+  const [searchHit, setSearchHit] = useState<{ key: string; phrase: string } | null>(null);
   const [pinnedVisibleStart, setPinnedVisibleStart] = useState<number | null>(null);
   const lastVisibleStartRef = useRef(0);
   const rememberVisibleStart = useCallback((start: number) => { lastVisibleStartRef.current = start; }, []);
@@ -107,10 +109,23 @@ export function useChatViewport({
     container.scrollTo({ top: messageScrollTop(container, message), behavior: "smooth" });
   }, []);
 
-  const jumpToMessage = useCallback((message: HTMLDivElement) => {
+  const jumpToMessage = useCallback((message: HTMLDivElement, match?: Range | null) => {
     const container = scrollContainerRef.current;
     if (!container?.contains(message)) return;
-    const top = messageScrollTop(container, message);
+    let top = messageScrollTop(container, message);
+    const rect = match?.getClientRects()[0];
+    if (rect) {
+      // Keep the start of short messages in view; land inside long answers.
+      const matchTop = rect.top - container.getBoundingClientRect().top + container.scrollTop;
+      top = Math.max(top, matchTop - container.clientHeight / 3);
+      const pane = match?.startContainer.parentElement?.closest("pre, .markdown-table-wrap");
+      if (pane && pane.scrollWidth > pane.clientWidth) {
+        const bounds = pane.getBoundingClientRect();
+        if (rect.left < bounds.left || rect.right > bounds.right) {
+          pane.scrollLeft += rect.left - bounds.left - 16;
+        }
+      }
+    }
     container.scrollTo({ top, behavior: "instant" });
     // A deliberate jump takes precedence over auto-follow, even before the scroll event.
     ignoreProgrammaticScrollUntilRef.current = 0;
@@ -118,6 +133,29 @@ export function useChatViewport({
     scrollTailPinnedRef.current = atTail;
     completionScrollAllowedRef.current = atTail;
   }, []);
+
+  const revealSearchHit = useCallback((key: string, phrase: string, rowsFromEnd: number) => {
+    prevScrollDistanceRef.current = null;
+    // Leave some context above the result, including room for a growing live tail.
+    setVisibleCount((current) => Math.max(current, rowsFromEnd + 10));
+    setSearchHit({ key, phrase });
+  }, []);
+
+  // Wait for history paging and any collapsed group to commit before measuring.
+  useLayoutEffect(() => {
+    if (!searchHit) return;
+    const message = scrollContainerRef.current?.querySelector<HTMLDivElement>(
+      `[data-chat-message="${searchHit.key}"]`,
+    );
+    const range = message ? findChatSearchRange(message, searchHit.phrase) : null;
+    if (message) jumpToMessage(message, range);
+    const clearHighlight = highlightChatSearchRange(range);
+    const timer = window.setTimeout(() => setSearchHit(null), 2400);
+    return () => {
+      window.clearTimeout(timer);
+      clearHighlight?.();
+    };
+  }, [searchHit, jumpToMessage]);
 
   // The chat sentinel and the minimap share one prepend and one scroll anchor.
   const loadEarlier = useCallback(() => {
@@ -335,6 +373,8 @@ export function useChatViewport({
     scrollContainerRef,
     markUserScrollIntent,
     jumpToMessage,
+    revealSearchHit,
+    searchHitKey: searchHit?.key,
     messagesEndRef,
     lastUserMessageRef,
   };

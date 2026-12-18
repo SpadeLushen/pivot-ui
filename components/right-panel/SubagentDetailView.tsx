@@ -1,7 +1,9 @@
 "use client";
 
 import { ArrowLeft, ArrowRightLeft, Bot } from "lucide-react";
+import { useRef, useState } from "react";
 import { ChatWindow } from "../ChatWindow";
+import { MessageSearchButton } from "../ChatMessageSearch";
 import { useI18n } from "@/lib/i18n";
 import { sessionTitle } from "@/lib/session-display";
 import { subagentStatusKey, type SubagentChildItem } from "@/hooks/useSubagentChildren";
@@ -39,6 +41,9 @@ export function SubagentDetailView({
   onAgentEnd,
 }: Props) {
   const { t } = useI18n();
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const [searchChildId, setSearchChildId] = useState<string | null>(null);
+  const searchOpen = searchChildId === childId;
   const info = child?.info ?? fallbackInfo ?? null;
   const title = info ? sessionTitle(info) : childId;
   const role = child?.name ?? info?.subagent?.name ?? null;
@@ -63,6 +68,10 @@ export function SubagentDetailView({
           </span>
           {role && <span className="right-panel-subagent-role">{role}</span>}
         </span>
+        {info && !isSameAsMain && (
+          <MessageSearchButton embedded triggerRef={searchTriggerRef} open={searchOpen}
+            onClick={() => setSearchChildId(searchOpen ? null : childId)} />
+        )}
         {statusLabel && (
           <span
             className={`right-panel-subagent-status${child?.waitingForApproval ? " is-approval" : child?.state === "failed" ? " is-error" : child?.state === "running" || child?.state === "starting" ? " is-running" : ""}`}
@@ -92,6 +101,9 @@ export function SubagentDetailView({
             key={childId}
             embedded
             session={info}
+            messageSearch={searchOpen ? {
+              triggerRef: searchTriggerRef, close: () => setSearchChildId(null),
+            } : undefined}
             newSessionCwd={null}
             newSessionDraftRoot={null}
             onOpenFile={(path) => onOpenFile(path, path.split(/[\\/]/).pop() || path)}

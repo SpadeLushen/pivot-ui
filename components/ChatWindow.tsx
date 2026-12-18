@@ -13,6 +13,8 @@ import { SessionInteractionDock } from "./SessionInteractionDock";
 import { SessionDialog, SessionDialogScope } from "./SessionDialog";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { useChatViewport } from "./useChatViewport";
+import { ChatMessageSearch, type MessageSearchControl, type SearchRow } from "./ChatMessageSearch";
+import searchStyles from "./ChatMessageSearch.module.css";
 import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAgentSession";
 import { useAudio } from "@/hooks/useAudio";
 import { useDragDrop } from "@/hooks/useDragDrop";
@@ -38,6 +40,7 @@ export interface CompactionControls {
 
 interface Props {
   embedded?: boolean;
+  messageSearch?: MessageSearchControl;
   session: SessionInfo | null;
   subagentSessions?: readonly SessionInfo[];
   initialSessionData?: SessionData | null;
@@ -171,7 +174,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, expanded, onToggle, 
   );
 }
 
-export function ChatWindow({ embedded=false, session, subagentSessions, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
+export function ChatWindow({ embedded=false, messageSearch, session, subagentSessions, initialSessionData, newSessionCwd, newSessionDraftRoot, onAgentEnd, onSessionCreated, onUserMessageSent, onSessionNameChange, onSessionForked, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsChange, onCompactionStateChange, onExtensionStatusesChange, onSessionStatsPanelOpen, onContextUsageChange, showTps = false, showTurnTps = false, showCost = true, timeFormat = "24", enterBehavior = "followUp", onOpenFile, onCwdChange, packsRefreshKey, onPacksChanged }: Props) {
   const [expandedProcessGroups, setExpandedProcessGroups] = useState<Set<string>>(() => new Set());
   const toggleProcessGroup = useCallback((key: string) => {
     setExpandedProcessGroups((previous) => {
@@ -235,7 +238,7 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
   const showWelcome = isEmptyNew && !extensionInteraction;
   const {
     workspaceRef, visibleCount, pinnedVisibleStart, rememberVisibleStart, sentinelRef, loadEarlier,
-    scrollContainerRef, markUserScrollIntent, jumpToMessage, messagesEndRef, lastUserMessageRef,
+    scrollContainerRef, markUserScrollIntent, jumpToMessage, revealSearchHit, searchHitKey, messagesEndRef, lastUserMessageRef,
   } = useChatViewport({
     messageCount: messages.length,
     streamingMessage: streamState.streamingMessage,
@@ -435,6 +438,12 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
     );
   }
 
+  // Collect destinations from the same render pass that splits answers and
+  // groups process details, before paging removes any history from the DOM.
+  const searchRows: SearchRow[] = [];
+  let historyRowCount = 0;
+  const streamKey = `stream-${promptGeneration}`;
+
   return (
     <SessionDialogScope messageListRef={messageListRegionRef}>
     <div
@@ -507,7 +516,7 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
                 if (idx === lastUserIdx) lastUserMessageRef.current = el;
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; allowFork?: boolean; turnDurationOverride?: { exact?: number; estimate?: number } } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { processGroupId?: string; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; allowFork?: boolean; turnDurationOverride?: { exact?: number; estimate?: number } } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
                 const isVisible = msg.role === "user" || msg.role === "assistant";
                 const currentRefIdx = visibleRefIndexByMessage.get(idx);
@@ -564,9 +573,14 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
                     runningTools={agentRunning && idx > lastUserIdx ? timings.runningTools : undefined}
                   />
                 );
-                if (!isVisible || options.attachRef === false || currentRefIdx === undefined) return view;
+                if (!isVisible || currentRefIdx === undefined) return view;
+                const key = `${keyPrefix}-${idx}`;
+                if (messageSearch) {
+                  searchRows.push({ key, rowIndex: rendered.length, processGroupId: options.processGroupId, message: msg });
+                }
                 return (
-                  <div key={`${keyPrefix}-${idx}`} ref={attachVisibleRef(idx, currentRefIdx)}>
+                  <div key={key} data-chat-message={key} className={searchHitKey === key ? searchStyles.target : undefined}
+                    ref={options.processGroupId ? undefined : attachVisibleRef(idx, currentRefIdx)}>
                     {view}
                   </div>
                 );
@@ -635,8 +649,8 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
                       expanded={processExpanded}
                       onToggle={() => toggleProcessGroup(processGroupId)}
                     >
-                      {visibleProcessIndices.map((processIdx) => renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }))}
-                      {finalProcessMessage && renderMessage(finalAssistantIdx, { attachRef: false, keyPrefix: "process-final", messageOverride: finalProcessMessage, showTimestamp: false })}
+                      {visibleProcessIndices.map((processIdx) => renderMessage(processIdx, { processGroupId, keyPrefix: "process" }))}
+                      {finalProcessMessage && renderMessage(finalAssistantIdx, { processGroupId, keyPrefix: "process-final", messageOverride: finalProcessMessage, showTimestamp: false })}
                     </ProcessDetailsGroup>
                   );
                   rendered.push(
@@ -668,6 +682,10 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
                 }
                 idx = endIdx;
               }
+              historyRowCount = rendered.length;
+              if (messageSearch && streamState.isStreaming && streamState.streamingMessage?.role === "assistant") {
+                searchRows.push({ key: streamKey, rowIndex: historyRowCount, message: streamState.streamingMessage });
+              }
               // Keep the selected history node mounted as the live tail grows.
               const { startIndex, hasMore } = getVisibleRenderWindow(rendered.length, visibleCount, pinnedVisibleStart);
               rememberVisibleStart(startIndex);
@@ -683,7 +701,7 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
               );
             })()}
             {streamState.isStreaming && streamState.streamingMessage && (
-              <div key={`stream-${promptGeneration}`}
+              <div key={streamKey} data-chat-message={streamKey} className={searchHitKey === streamKey ? searchStyles.target : undefined}
                 ref={(el) => { messageRefs.current[visibleMessages.length] = el; }}>
                 <MessageView message={streamState.streamingMessage as AgentMessage} isStreaming subagentChildren={subagentChildren} modelNames={modelNames} modelProviders={modelProviders} cwd={messageCwd} onOpenFile={onOpenFile} showTps={showTps} showCost={showCost} hour12={hour12} sessionId={currentSessionId} timingRevision={timings.revision} liveThinking={timings.liveThinking} runningThinking={timings.runningThinking} liveTools={timings.liveTools} runningTools={timings.runningTools} />
               </div>
@@ -716,6 +734,14 @@ export function ChatWindow({ embedded=false, session, subagentSessions, initialS
       </div>
       )}
 
+      <ChatMessageSearch control={messageSearch} rows={searchRows} hour12={hour12}
+        onJump={({ key, processGroupId, rowIndex }, phrase) => {
+          if (processGroupId && !expandedProcessGroups.has(processGroupId)) {
+            setExpandedProcessGroups((previous) => new Set(previous).add(processGroupId));
+          }
+          revealSearchHit(key, phrase, historyRowCount - rowIndex);
+        }}
+      />
       {isEmptyNew && !showWelcome && <div className="min-h-0 flex-1" />}
       {/* Keep the composer mounted through welcome and interaction layout changes. */}
       <div className={showWelcome

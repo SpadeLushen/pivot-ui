@@ -1,5 +1,20 @@
 # Session text search
 
+## Search the open chat
+
+Use the magnifying glass in the chat toolbar. Results show user and assistant
+text from the current branch's chat view, newest first. This includes earlier
+pages, collapsed process messages and live assistant text. Thinking, tool
+records, images and attachment bodies are excluded. Other branches and turns
+replaced by compaction are outside the current view.
+
+Click a result or use ↑/↓ and Enter to jump to it. The chat loads the target
+page, opens any containing process group and briefly highlights the message.
+Escape closes search. The main and right-panel chats search independently,
+in memory, even when the workspace text cache is off.
+
+## Search across sessions
+
 Session JSONL files remain the source of truth. SQLite is an optional,
 rebuildable text cache, disabled by default. It uses Node's built-in
 `node:sqlite` (Node 22.13+ recommended; Node 24 supported), without FTS

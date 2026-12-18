@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { sessionTitle } from "@/lib/session-display";
 import { SessionSidebar } from "./SessionSidebar";
 import { ChatWindow, type CompactionControls } from "./ChatWindow";
+import { MessageSearchButton } from "./ChatMessageSearch";
 import { SettingsModal } from "./SettingsModal";
 import { SkillsConfig } from "./SkillsConfig";
 import { ToolsConfig } from "./McpConfig";
@@ -333,7 +334,9 @@ export function AppShell() {
   const displayedContextUsage = preferredContextUsage(sessionStats?.contextUsage, contextUsage);
 
   // Single active panel — only one dropdown open at a time
-  const [activeTopPanel, setActiveTopPanel] = useState<"branches" | "system" | "session" | "extensions" | null>(null);
+  type TopPanel = "branches" | "system" | "session" | "extensions" | "search";
+  const [activeTopPanel, setActiveTopPanel] = useState<TopPanel | null>(null);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const [topPanelPos, setTopPanelPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const mobileActionsRef = useRef<HTMLDivElement>(null);
   const [mobileActionsContainer, setMobileActionsContainer] = useState<HTMLDivElement | null>(null);
@@ -347,7 +350,7 @@ export function AppShell() {
     ? mobileActionsContainer && createPortal(actions, mobileActionsContainer)
     : actions;
 
-  const toggleTopPanel = useCallback((panel: "branches" | "system" | "session" | "extensions") => {
+  const toggleTopPanel = useCallback((panel: TopPanel) => {
     if (isMobile) setSidebarOpen(false);
     setActiveTopPanel((cur) => cur === panel ? null : panel);
   }, [isMobile]);
@@ -363,7 +366,7 @@ export function AppShell() {
   }, [isMobile]);
 
   useEffect(() => {
-    if (!activeTopPanel || !topBarRef.current) return;
+    if (!activeTopPanel || activeTopPanel === "search" || !topBarRef.current) return;
     const update = () => {
       const rect = topBarRef.current!.getBoundingClientRect();
       setTopPanelPos({ top: rect.bottom, left: rect.left, width: rect.width });
@@ -491,6 +494,7 @@ export function AppShell() {
       rightPanelRef.current?.goHomeIfShowingChild(session.id);
     }
     if (initialData) setInitialSessionData(initialData);
+    setActiveTopPanel((panel) => panel === "search" ? null : panel);
     setActiveCwd(session.cwd);
     setNewSessionCwd(null);
     setSelectedSession(session);
@@ -953,6 +957,10 @@ export function AppShell() {
           >
             {theme === "light" ? <Moon size={16} strokeWidth={1.8} aria-hidden="true" /> : theme === "dark" ? <Eye size={16} strokeWidth={1.8} aria-hidden="true" /> : <Sun size={16} strokeWidth={1.8} aria-hidden="true" />}
           </button>
+          {showChat && selectedSession && (
+            <MessageSearchButton triggerRef={searchTriggerRef} open={activeTopPanel === "search"}
+              onClick={() => toggleTopPanel("search")} />
+          )}
           {showChat && (
             <div style={{ display: "flex", alignItems: "stretch", height: "100%", flex: "0 0 auto", minWidth: 0 }}>
               <button
@@ -1179,7 +1187,7 @@ export function AppShell() {
             );
           })()}
           {/* Top panel dropdown — shared, only one active at a time */}
-          {activeTopPanel && topPanelPos && createPortal(
+          {activeTopPanel && activeTopPanel !== "search" && topPanelPos && createPortal(
             <div className="workspace-popover" style={{
               position: "fixed",
               top: topPanelPos.top,
@@ -1466,6 +1474,9 @@ export function AppShell() {
             <ChatWindow
               key={sessionKey}
               session={selectedSession}
+              messageSearch={activeTopPanel === "search" ? {
+                triggerRef: searchTriggerRef, close: () => setActiveTopPanel(null),
+              } : undefined}
               subagentSessions={subagentSessions}
               initialSessionData={initialSessionData}
               newSessionCwd={effectiveNewSessionCwd}
