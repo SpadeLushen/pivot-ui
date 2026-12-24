@@ -8,6 +8,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .right-panel-home-children-heading {
@@ -23,33 +25,74 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: subagent-home-list;
 }
 
 .right-panel-home-child-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
+  min-width: 0;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: 4px 8px 4px 10px;
   border: 1px solid rgba(112, 94, 246, 0.1);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.78);
   color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  transition: border-color 0.12s, background 0.12s, box-shadow 0.12s, opacity 0.12s;
 }
 
-.right-panel-home-child-row:hover {
+.right-panel-home-child-row:not(.is-confirming):not(.is-deleting):hover,
+.right-panel-home-child-row:not(.is-confirming):not(.is-deleting):focus-within {
   border-color: rgba(112, 94, 246, 0.3);
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 6px 16px rgba(101, 91, 189, 0.08);
 }
 
+.right-panel-home-child-row.is-confirming {
+  padding: 5px 8px 5px 11px;
+  border-color: color-mix(in srgb, #dc2626 38%, var(--border));
+  background: color-mix(in srgb, #dc2626 5%, rgba(255, 255, 255, 0.94));
+  box-shadow: inset 3px 0 0 #dc2626, 0 4px 14px rgba(220, 38, 38, 0.08);
+}
+
+.right-panel-home-child-row.is-deleting {
+  opacity: 0.68;
+}
+
+.right-panel-home-child-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.right-panel-home-child-main:disabled {
+  cursor: default;
+}
+
 .right-panel-home-child-icon {
   flex-shrink: 0;
   color: var(--accent);
+}
+
+.right-panel-home-child-row.is-confirming .right-panel-home-child-icon {
+  color: #dc2626;
 }
 
 .right-panel-home-child-title {
@@ -60,6 +103,145 @@
   white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
+}
+
+.right-panel-home-child-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.right-panel-home-child-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 0.12s, color 0.12s, background 0.12s, border-color 0.12s;
+}
+
+.right-panel-home-child-delete:hover:not(:disabled) {
+  color: #dc2626;
+  background: color-mix(in srgb, #dc2626 10%, transparent);
+  border-color: color-mix(in srgb, #dc2626 24%, transparent);
+  opacity: 1;
+}
+
+.right-panel-home-child-delete:disabled {
+  cursor: not-allowed;
+  opacity: 0.34;
+}
+
+.right-panel-home-child-row.is-deleting .right-panel-home-child-delete:disabled {
+  opacity: 0.85;
+  cursor: wait;
+  color: #dc2626;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .right-panel-home-child-delete,
+  .right-panel-home-child-delete:disabled {
+    position: absolute;
+    inset-inline-end: 6px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .right-panel-home-child-row:hover .right-panel-home-child-delete,
+  .right-panel-home-child-row:focus-within .right-panel-home-child-delete,
+  .right-panel-home-child-delete:focus-visible,
+  .right-panel-home-child-row.is-deleting .right-panel-home-child-delete {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .right-panel-home-child-row:hover .right-panel-home-child-delete:disabled,
+  .right-panel-home-child-row:focus-within .right-panel-home-child-delete:disabled {
+    position: static;
+    opacity: 0.36;
+    pointer-events: auto;
+  }
+
+  .right-panel-home-child-row.is-deleting .right-panel-home-child-delete:disabled {
+    position: static;
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+}
+
+.right-panel-home-child-confirm-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.right-panel-home-child-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.right-panel-home-child-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s, opacity 0.12s;
+}
+
+.right-panel-home-child-confirm-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.right-panel-home-child-confirm-btn.is-danger {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.right-panel-home-child-confirm-btn.is-danger:hover:not(:disabled) {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.right-panel-home-child-confirm-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.right-panel-home-child-spinner {
+  flex-shrink: 0;
+  animation: spin 0.9s linear infinite;
 }
 
 .right-panel-home-child-role,
@@ -107,6 +289,19 @@
 .right-panel-home-child-status.is-error,
 .right-panel-subagent-status.is-error {
   color: #dc2626;
+}
+
+.right-panel-home-child-status[role="alert"] {
+  display: block;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: -2px;
+  padding: 0 10px 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .right-panel-subagent-detail {
@@ -200,9 +395,37 @@ html.dark .right-panel-home-child-row {
   background: rgba(24, 28, 42, 0.86);
 }
 
-html.dark .right-panel-home-child-row:hover {
+html.dark .right-panel-home-child-row:not(.is-confirming):not(.is-deleting):hover,
+html.dark .right-panel-home-child-row:not(.is-confirming):not(.is-deleting):focus-within {
   border-color: rgba(171, 157, 255, 0.42);
   background: rgba(32, 37, 55, 0.94);
+}
+
+html.dark .right-panel-home-child-row.is-confirming {
+  border-color: color-mix(in srgb, #f87171 42%, var(--border));
+  background: color-mix(in srgb, #f87171 10%, rgba(24, 28, 42, 0.94));
+  box-shadow: inset 3px 0 0 #f87171, 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+html.dark .right-panel-home-child-row.is-confirming .right-panel-home-child-icon,
+html.dark .right-panel-home-child-row.is-deleting .right-panel-home-child-delete:disabled {
+  color: #f87171;
+}
+
+html.dark .right-panel-home-child-delete:hover:not(:disabled) {
+  color: #f87171;
+  background: color-mix(in srgb, #f87171 14%, transparent);
+  border-color: color-mix(in srgb, #f87171 32%, transparent);
+}
+
+html.dark .right-panel-home-child-confirm-btn.is-danger {
+  border-color: #ef4444;
+  background: #dc2626;
+}
+
+html.dark .right-panel-home-child-confirm-btn.is-danger:hover:not(:disabled) {
+  border-color: #f87171;
+  background: #ef4444;
 }
 
 html.dark .right-panel-home-child-status.is-approval,
@@ -220,7 +443,85 @@ html.eye .right-panel-home-child-row {
   background: var(--surface-raised);
 }
 
-html.eye .right-panel-home-child-row:hover {
+html.eye .right-panel-home-child-row:not(.is-confirming):not(.is-deleting):hover,
+html.eye .right-panel-home-child-row:not(.is-confirming):not(.is-deleting):focus-within {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   background: rgba(248, 249, 250, 0.88);
+}
+
+html.eye .right-panel-home-child-row.is-confirming {
+  border-color: color-mix(in srgb, #dc2626 36%, var(--border));
+  background: color-mix(in srgb, #dc2626 6%, var(--surface-raised));
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+
+@container subagent-home-list (max-width: 359px) {
+  .right-panel-home-child-row {
+    padding: 6px 6px 6px 10px;
+  }
+
+  .right-panel-home-child-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 4px;
+    padding: 2px;
+  }
+
+  .right-panel-home-child-meta {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .right-panel-home-child-role {
+    max-width: 100%;
+  }
+
+  .right-panel-home-child-row.is-confirming {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px 8px 12px;
+  }
+
+  .right-panel-home-child-confirm-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .right-panel-home-child-row {
+    min-height: 44px;
+  }
+
+  .right-panel-home-child-delete {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+    opacity: 0.78;
+  }
+
+  .right-panel-home-child-delete:disabled {
+    opacity: 0.34;
+  }
+
+  .right-panel-home-child-confirm-btn {
+    min-height: 34px;
+    padding: 0 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .right-panel-home-child-row,
+  .right-panel-home-child-delete,
+  .right-panel-home-child-confirm-btn {
+    transition: none;
+  }
+
+  .right-panel-home-child-spinner {
+    animation: none;
+  }
 }

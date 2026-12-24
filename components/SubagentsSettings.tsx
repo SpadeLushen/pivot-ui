@@ -474,6 +474,7 @@ export function SubagentsSettings({ active = true, workspaceCwd }: SubagentsSett
       enabled: draft.enabled,
       maxConcurrent: parsedMax,
       showInList: draft.showInList,
+      showRunningOnly: draft.showRunningOnly,
       listLayout: draft.listLayout,
       openTarget: draft.openTarget,
       agents: preparedAgents,
@@ -797,6 +798,23 @@ export function SubagentsSettings({ active = true, workspaceCwd }: SubagentsSett
                   disabled={saving}
                   checked={draft.showInList}
                   onChange={(e) => updateDraft((prev) => ({ ...prev, showInList: e.target.checked }))}
+                />
+              </div>
+            </div>
+
+            <div className={`${styles.settingRow} ${hideSubOpts ? styles.isDisabled : ""}`}>
+              <label className={styles.settingLabel} htmlFor={`${idPrefix}-opt-running-only`}>
+                {copy.showRunningOnlyLabel}
+              </label>
+              <div className={styles.settingControl}>
+                <input
+                  id={`${idPrefix}-opt-running-only`}
+                  type="checkbox"
+                  role="switch"
+                  className={styles.switch}
+                  disabled={saving || hideSubOpts}
+                  checked={draft.showRunningOnly}
+                  onChange={(e) => updateDraft((prev) => ({ ...prev, showRunningOnly: e.target.checked }))}
                 />
               </div>
             </div>

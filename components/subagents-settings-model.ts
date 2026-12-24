@@ -23,6 +23,7 @@ export interface SubagentsConfig {
   enabled: boolean;
   maxConcurrent: number;
   showInList: boolean;
+  showRunningOnly: boolean;
   listLayout: SubagentsListLayout;
   openTarget: SubagentsOpenTarget;
   agents: SubagentRoleConfig[];
@@ -74,6 +75,7 @@ export const DEFAULT_SUBAGENTS_CONFIG: SubagentsConfig = {
   enabled: false,
   maxConcurrent: 1,
   showInList: true,
+  showRunningOnly: false,
   listLayout: "branch",
   openTarget: "main",
   agents: [],
@@ -118,6 +120,7 @@ export function normalizeConfig(raw: unknown): SubagentsConfig {
     enabled: typeof record.enabled === "boolean" ? record.enabled : DEFAULT_SUBAGENTS_CONFIG.enabled,
     maxConcurrent,
     showInList: typeof record.showInList === "boolean" ? record.showInList : DEFAULT_SUBAGENTS_CONFIG.showInList,
+    showRunningOnly: record.showRunningOnly === true,
     listLayout: record.listLayout === "flat" ? "flat" : "branch",
     openTarget: record.openTarget === "right" ? "right" : "main",
     agents: Array.isArray(record.agents) ? record.agents.map(normalizeRole) : [],
@@ -130,6 +133,7 @@ export function toDraftState(config: SubagentsConfig, seedPrefix: string): Subag
     enabled: config.enabled,
     maxConcurrent: config.maxConcurrent,
     showInList: config.showInList,
+    showRunningOnly: config.showRunningOnly,
     listLayout: config.listLayout,
     openTarget: config.openTarget,
     agents: config.agents.map((agent, idx) => ({
@@ -331,6 +335,7 @@ export function computePaneDiff(
     maxText.trim() !== String(saved.maxConcurrent) ||
     draft.maxConcurrent !== saved.maxConcurrent ||
     draft.showInList !== saved.showInList ||
+    draft.showRunningOnly !== saved.showRunningOnly ||
     draft.listLayout !== saved.listLayout ||
     draft.openTarget !== saved.openTarget;
   const roles = !rolesEqual(draft.agents, saved.agents);

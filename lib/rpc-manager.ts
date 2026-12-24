@@ -9,7 +9,7 @@ import { resolveChildCommand, composerCommands } from "./subagents/commands";
 import { childIdentity } from "./subagents/identity";
 import { roleSnapshot, childProfile, childServices, type ChildServices } from "./subagents/profile";
 import { parentTools, inbox } from "./subagents/tools";
-import { busyChild, priorChildReceipt, queuedChild, submitChild, stopChild } from "./subagents/runs";
+import { activeChildIds, busyChild, priorChildReceipt, queuedChild, submitChild, stopChild } from "./subagents/runs";
 import { randomUUID } from "crypto";
 import { MissingWorkingDirectoryError } from "./missing-working-directory";
 import { sessionDirectoryMissing } from "./session-working-directory";
@@ -597,10 +597,11 @@ export class AgentSessionWrapper {
   }
 
   private emit(event: AgentEvent): void {
-    if (event.type === "prompt_error") {
+    // Native children publish one outcome per round, not per queued input.
+    if (!this.child && event.type === "prompt_error") {
       markRpcSessionError(this.sessionId);
       this.recordUnread("error");
-    } else if (event.type === "agent_end" && event.willRetry !== true) {
+    } else if (!this.child && event.type === "agent_end" && event.willRetry !== true) {
       const messages = event.messages as Array<{ role?: string; stopReason?: string }> | undefined;
       const failed = messages?.some((message) => message.role === "assistant" && message.stopReason === "error");
       if (failed) markRpcSessionError(this.sessionId);
@@ -1680,7 +1681,8 @@ export function getWorkspacePackApplication(cwd: string): "applied" | "pending" 
 }
 
 export function getRunningRpcSessionIds(): string[] {
-  const ids = new Set<string>();
+  // A child starts before its RPC wrapper is registered.
+  const ids = new Set(activeChildIds());
   for (const [sessionId, session] of getRegistry()) {
     if (session.isRunning()) ids.add(session.sessionId || sessionId);
   }

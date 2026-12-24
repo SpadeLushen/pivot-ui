@@ -235,11 +235,11 @@ export function AppShell() {
   const [childOpen, setChildOpen] = useState<ChildOpenRequest>();
   const [rightPanelChildId, setRightPanelChildId] = useState<string | null>(null);
   const childNavSeqRef = useRef(0);
-  const [childDisplay, setChildDisplay] = useState({ showInList: true, listLayout: "branch" as "branch" | "flat", openTarget: "main" as "main" | "right" });
+  const [childDisplay, setChildDisplay] = useState({ showInList: true, showRunningOnly: false, listLayout: "branch" as "branch" | "flat", openTarget: "main" as "main" | "right" });
   useEffect(() => {
     let revision = 0, disposed = false;
     function apply(c: typeof childDisplay) {
-      setChildDisplay({ showInList: c.showInList, listLayout: c.listLayout, openTarget: c.openTarget });
+      setChildDisplay({ showInList: c.showInList, showRunningOnly: c.showRunningOnly, listLayout: c.listLayout, openTarget: c.openTarget });
     }
     async function load() {
       const n = ++revision;
@@ -694,25 +694,19 @@ export function AppShell() {
 
   const handleInitialRestoreDone = useCallback(() => setInitialSessionRestored(true), []);
 
+  // A delete request may finish after navigation to another chat.
+  const selectedSessionRef = useRef(selectedSession);
+  selectedSessionRef.current = selectedSession;
   const handleSessionDeleted = useCallback((sessionId: string) => {
     forgetLastSessionId(sessionId);
     setRefreshKey((k) => k + 1);
+    setChildOpen((current) => current?.childId === sessionId ? undefined : current);
     rightPanelRef.current?.closeChildTab(sessionId);
-    if (selectedSession?.id === sessionId) {
-      const cwd = selectedSession.cwd;
-      setSelectedSession(null);
-      setNewSessionCwd(cwd ?? null);
-      setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      setSystemPrompt(null);
-      setExtensionStatuses([]);
-      compactControlsRef.current = null;
-      setCompactionState(EMPTY_COMPACTION_STATE);
-      setActiveTopPanel(null);
-      replaceSessionUrl(null);
+    const selected = selectedSessionRef.current;
+    if (selected?.id === sessionId) {
+      handleNewSession(sessionId, selected.cwd, selected.projectRoot);
     }
-  }, [selectedSession]);
+  }, [handleNewSession]);
 
   const handleOpenLinkedFile = useCallback((filePath: string) => {
     const sessionId = selectedSession?.id ?? null;
@@ -1540,6 +1534,7 @@ export function AppShell() {
         renamedSession={childTitleUpdate}
         onChildAgentEnd={() => setRefreshKey((k) => k + 1)}
         onVisibleChildChange={setRightPanelChildId}
+        onSessionDeleted={handleSessionDeleted}
         workspaceCwd={rightPanelCwd}
         workspaceProjectRoot={rightPanelProjectRoot}
         sourceSessionId={selectedSession?.id ?? null}

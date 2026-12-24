@@ -1,10 +1,11 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bot, Home, Maximize2, Minimize2, PanelLeftClose, PanelRightClose, Plus } from "lucide-react";
 import { TabBar, type Tab } from "../TabBar";
 import { FileTab } from "./FileTab";
 import { SubagentDetailView } from "./SubagentDetailView";
+import { SubagentHomeRow } from "./SubagentHomeRow";
 import "./subagents.css";
 import { getRightPanelTool, rightPanelTools } from "./tool-registry";
 import type { FilePanelTab, RightPanelHandle, RightPanelTab, SubagentPanelTab, ToolPanelTab } from "./types";
@@ -30,6 +31,7 @@ interface Props {
   onSessionNameChange?: (sessionId: string, name: string | undefined) => void;
   renamedSession?: { sessionId: string; name: string | undefined; seq: number } | null;
   onChildAgentEnd?: () => void;
+  onSessionDeleted: (sessionId: string) => void;
   onVisibleChildChange?: (childId: string | null) => void;
   workspaceCwd: string | null;
   workspaceProjectRoot: string | null;
@@ -214,13 +216,38 @@ function ToolLauncher({
   onOpenTool,
   subagentChildren,
   onSelectChild,
+  onSessionDeleted,
 }: {
   disabled: boolean;
   onOpenTool: (toolId: string) => void;
   subagentChildren: SubagentChildItem[];
   onSelectChild: (child: SubagentChildItem) => void;
+  onSessionDeleted: Props["onSessionDeleted"];
 }) {
   const { t } = useI18n();
+  const [confirmRunId, setConfirmRunId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<{ id: string; key: string } | null>(null);
+
+  async function deleteChild(id: string) {
+    setDeletingId(id);
+    setConfirmRunId(null);
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (response.status === 409) {
+        setDeleteError({ id, key: "panel.child.deleteBusy" });
+        return;
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch {
+      setDeleteError({ id, key: "panel.child.deleteFailed" });
+      return;
+    } finally {
+      setDeletingId(null);
+    }
+    onSessionDeleted(id);
+  }
+
   return (
     <div className="right-panel-launcher">
       <div className="right-panel-launcher-heading">
@@ -250,24 +277,31 @@ function ToolLauncher({
           <div className="right-panel-home-children-list">
             {subagentChildren.map((child) => {
               const title = sessionTitle(child.info);
-              const statusLabel = t(subagentStatusKey(child));
+              const busy = child.waitingForApproval || ["starting", "running", "stopping"].includes(child.state);
               return (
-                <button
-                  key={child.childId}
-                  type="button"
-                  className="right-panel-home-child-row"
-                  onClick={() => onSelectChild(child)}
-                  title={`${title} · ${child.name} · ${statusLabel}`}
-                >
-                  <Bot size={15} strokeWidth={1.9} aria-hidden="true" className="right-panel-home-child-icon" />
-                  <span className="right-panel-home-child-title">{title}</span>
-                  <span className="right-panel-home-child-role">{child.name}</span>
-                  <span
-                    className={`right-panel-home-child-status${child.waitingForApproval ? " is-approval" : child.state === "failed" ? " is-error" : child.state === "running" || child.state === "starting" ? " is-running" : ""}`}
-                  >
-                    {statusLabel}
-                  </span>
-                </button>
+                <Fragment key={child.childId}>
+                  <SubagentHomeRow
+                    child={child}
+                    title={title}
+                    statusLabel={t(subagentStatusKey(child))}
+                    deleteLabel={busy ? t("panel.child.deleteBusy") : t("panel.child.delete", { title })}
+                    confirmLabel={t("general.delete")}
+                    cancelLabel={t("general.cancel")}
+                    confirming={!busy && confirmRunId === child.runId}
+                    deleting={deletingId === child.childId}
+                    deleteDisabled={busy || deletingId !== null}
+                    onSelect={() => onSelectChild(child)}
+                    onRequestDelete={() => {
+                      setDeleteError(null);
+                      setConfirmRunId(child.runId);
+                    }}
+                    onConfirmDelete={() => void deleteChild(child.childId)}
+                    onCancelDelete={() => setConfirmRunId(null)}
+                  />
+                  {deleteError?.id === child.childId && (
+                    <span role="alert" className="right-panel-home-child-status is-error">{t(deleteError.key)}</span>
+                  )}
+                </Fragment>
               );
             })}
           </div>
@@ -288,6 +322,7 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
   onSessionNameChange,
   renamedSession,
   onChildAgentEnd,
+  onSessionDeleted,
   onVisibleChildChange,
   explorerRefreshKey,
   sessionListRefreshKey,
@@ -776,9 +811,13 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
     setSubagentTabs((previous) => previous.filter((item) => item.id !== tabId));
   }, []);
 
+  const removeHomeChild = homeChildrenQuery.removeChild;
+  const removePinnedChild = pinnedChildrenQuery.removeChild;
   const closeChildTab = useCallback((childId: string) => {
+    removeHomeChild(childId);
+    removePinnedChild(childId);
     closeSubagentTab(subagentTabId(childId));
-  }, [closeSubagentTab]);
+  }, [closeSubagentTab, removeHomeChild, removePinnedChild]);
 
   useImperativeHandle(
     ref,
@@ -1003,6 +1042,8 @@ export const RightPanel = forwardRef<RightPanelHandle, Props>(function RightPane
             <FileTab tab={activeFileTab} onOpenFile={openFile} />
           ) : (
             <ToolLauncher
+              key={homeParentId}
+              onSessionDeleted={onSessionDeleted}
               disabled={!workspaceCwd}
               onOpenTool={openTool}
               subagentChildren={homeChildren}

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SessionManager, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { startRpcSession, getRpcSession, type AgentSessionWrapper } from "../rpc-manager";
+import { startRpcSession, getRpcSession, notifyRunningChange, clearRpcSessionError, markRpcSessionError, type AgentSessionWrapper } from "../rpc-manager";
 import { listAllSessions, cacheSessionPath, invalidateSessionListCache, resolveSessionPath } from "../session-reader";
+import { setUnreadSession } from "../session-unread";
 import { persistEmptySession } from "../session-persistence";
 import { childIdentity, identityType, type Identity } from "./identity";
 import { resolveChildCommand, runChildCommand } from "./commands";
@@ -19,6 +20,7 @@ const g=globalThis as typeof globalThis & {__pivotChildRounds?:Map<string,Active
 // Only FIFO and round promises live here. There is no AgentSession outside the RPC registry.
 const rounds=g.__pivotChildRounds??=new Map<string,Active>();
 const activeState=(s:State)=>["starting","running","stopping"].includes(s);
+export const activeChildIds = () => rounds.keys();
 export const busyChild=(id:string)=>rounds.has(id);
 export const queuedChild=(id:string)=>rounds.get(id)?.queue.map(i=>i.text)??[];
 const journal=(sm:SessionManager,suffix:string,row:unknown)=>sm.appendCustomEntry(key(suffix),row);
@@ -66,6 +68,7 @@ export function submitChild(sm:SessionManager,input:Submission,fresh=false) {
   journal(sm,"run",{...run});
   const seq=enqueue(a,input);
   rounds.set(id,a);
+  notifyRunningChange();
   void drive(a,fresh);
   return a.accepted.promise.then(disposition=>({...run,seq,disposition}));
 }
@@ -146,8 +149,16 @@ async function drive(a:Active,fresh:boolean) {
       for(const i of a.queue.splice(0))delivery(i,"cancelled");
       journal(sm,"run",{...run});
     } catch(e){run.state="failed";run.error=String(e);}
+    // A round can fail before a wrapper exists, or finish without an agent_end
+    // (a handled command). Publish its final outcome before dropping the running badge.
+    const failed = run.state === "failed";
+    try { setUnreadSession(id, failed ? "error" : null); }
+    catch (error) { console.error("[pivot-ui] failed to save child unread state:", error); }
+    if (failed) markRpcSessionError(id);
+    else clearRpcSessionError(id);
     rounds.delete(id);a.accepted.reject(Error(run.error??run.stopReason??"child_failed"));a.done.resolve();for(const wake of a.waiters)wake();a.waiters.clear();
-    wrapper?.childSettled(run.error);
+    if (wrapper) wrapper.childSettled(run.error);
+    else notifyRunningChange();
     invalidateSessionListCache();
   }
 }

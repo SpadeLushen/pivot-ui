@@ -27,6 +27,7 @@ export interface SubagentsCopy {
   decreaseMaxConcurrentAria: string;
   increaseMaxConcurrentAria: string;
   showInListLabel: string;
+  showRunningOnlyLabel: string;
   listLayoutLabel: string;
   listLayoutBranch: string;
   listLayoutFlat: string;
@@ -121,6 +122,7 @@ export const SUBAGENTS_I18N: Record<"en" | "zh", SubagentsCopy> = {
     decreaseMaxConcurrentAria: "Decrease concurrent children",
     increaseMaxConcurrentAria: "Increase concurrent children",
     showInListLabel: "Show in session list",
+    showRunningOnlyLabel: "Show only running subagents",
     listLayoutLabel: "List layout",
     listLayoutBranch: "Children",
     listLayoutFlat: "Flat",
@@ -214,6 +216,7 @@ export const SUBAGENTS_I18N: Record<"en" | "zh", SubagentsCopy> = {
     decreaseMaxConcurrentAria: "减少并发上限",
     increaseMaxConcurrentAria: "增加并发上限",
     showInListLabel: "在会话列表中显示",
+    showRunningOnlyLabel: "仅显示运行中的子代理",
     listLayoutLabel: "列表布局",
     listLayoutBranch: "子会话",
     listLayoutFlat: "平级",

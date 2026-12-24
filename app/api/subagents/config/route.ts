@@ -1,12 +1,13 @@
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { retireChildProfiles } from "@/lib/rpc-manager";
 import { checkedRole, readConfig, saveConfig } from "@/lib/subagents/config";
-import { extensionInventory } from "@/lib/subagents/extensions";
+import { childResourceInventory } from "@/lib/subagents/extensions";
 import { getAllowedFileRoots, isFilePathAllowed } from "@/lib/file-access";
 export const dynamic="force-dynamic";
 async function inventory(cwd:string|null) {
   if(cwd && !isFilePathAllowed(cwd,await getAllowedFileRoots()))throw Error("Unknown workspace");
-  return (await extensionInventory(cwd||getAgentDir())).map(({id,label})=>({id,label}));
+  const { extensions } = await childResourceInventory(cwd || getAgentDir());
+  return extensions.map(({id,label})=>({id,label}));
 }
 export async function GET(req:Request) {
   try {

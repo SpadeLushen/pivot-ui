@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, statSync, realpathSync } from "node:fs";
 import { nativeProjectTrusted } from "../native-mcp-runtime";
 
-export async function extensionInventory(cwd:string) {
+export async function childResourceInventory(cwd:string) {
   const agentDir=getAgentDir(), settingsManager=SettingsManager.create(cwd,agentDir);
   const trusted=nativeProjectTrusted(cwd,agentDir,settingsManager);
   settingsManager.setProjectTrusted(trusted);
@@ -20,5 +20,8 @@ export async function extensionInventory(cwd:string) {
     const name=basename(path).startsWith("index.")?basename(dirname(path)):basename(path);
     entries.set(id,{id,label:name+" · "+item.metadata.source,path:canonical});
   }
-  return [...entries.values()];
+  const skillPaths = resolved.skills
+    .filter(item => item.enabled && (trusted || item.metadata.scope !== "project"))
+    .map(item => item.path);
+  return { extensions: [...entries.values()], skillPaths, settingsManager };
 }

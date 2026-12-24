@@ -20,6 +20,7 @@ export interface SubagentChildrenResult {
   loaded: boolean;
   error: boolean;
   refresh: () => void;
+  removeChild: (childId: string) => void;
 }
 
 const EMPTY_CHILDREN: SubagentChildItem[] = [];
@@ -101,6 +102,13 @@ export function useSubagentChildren(
     void fetchChildren(false);
   }, [fetchChildren]);
 
+  const removeChild = useCallback((childId: string) => {
+    setBatch((current) => {
+      if (!current?.rows.some((item) => item.childId === childId)) return current;
+      return { ...current, rows: current.rows.filter((item) => item.childId !== childId) };
+    });
+  }, []);
+
   const loaded = Boolean(parentId && batch?.parentId === parentId);
   return {
     children: loaded ? batch!.rows : EMPTY_CHILDREN,
@@ -108,5 +116,6 @@ export function useSubagentChildren(
     loaded,
     error,
     refresh,
+    removeChild,
   };
 }

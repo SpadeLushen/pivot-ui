@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { enabledConfig, checkedRole, type Role } from "./config";
 import { configuredModelRefs } from "../model-catalog";
 import { roleModel } from "./role-model";
-import { extensionInventory } from "./extensions";
+import { childResourceInventory } from "./extensions";
 import { readBuiltinSettings } from "../builtin-extension-settings";
-import { nativeMcpExtensions, nativeProjectTrusted } from "../native-mcp-runtime";
+import { nativeMcpExtensions } from "../native-mcp-runtime";
 import { llamaExtension } from "../llama-runtime";
 import { createPivotModelRuntime } from "../model-runtime";
 import { pivotTypedModelsExtension, loadPivotTypedModels } from "../typed-model-runtime";
@@ -25,17 +25,16 @@ const canonical=(s:string)=>existsSync(s)?realpathSync(s):s;
 export async function childProfile(cwd:string,snapshot:Snapshot) {
   const c=enabledConfig();
   if(snapshot.childExtensions.some(x=>!c.childExtensions.includes(x)))throw Error("A required child extension was removed");
-  const inventory=await extensionInventory(cwd);
+  const { extensions: inventory, skillPaths, settingsManager } = await childResourceInventory(cwd);
   const required=c.childExtensions.map(id=>{const entry=inventory.find(e=>e.id===id);if(!entry)throw Error("Required extension unavailable: "+id);return entry});
   const current=c.agents.find(r=>r.name===snapshot.role.name);
   if(!current)throw Error("Child role no longer configured: "+snapshot.role.name);
-  return {required,role:snapshot.role};
+  return { required, role: snapshot.role, skillPaths, settingsManager };
 }
 export type Profile=Awaited<ReturnType<typeof childProfile>>;
 export async function childServices(cwd:string,profile:Profile) {
-  const dir=getAgentDir(),settings=SettingsManager.create(cwd,dir);
-  const trusted=nativeProjectTrusted(cwd,dir,settings);
-  settings.setProjectTrusted(trusted);
+  const dir = getAgentDir();
+  const trusted = profile.settingsManager.isProjectTrusted();
   const modelsPath = join(dir, "models.json");
   const runtime=await createPivotModelRuntime({authPath:join(dir,"auth.json"),modelsPath});
   const { customChat } = await configuredModelRefs(modelsPath);
@@ -61,9 +60,12 @@ export async function childServices(cwd:string,profile:Profile) {
   const services=await createAgentSessionServices({cwd,agentDir:dir,modelRuntime:runtime,
     settingsManager:SettingsManager.inMemory({}, {projectTrusted:trusted}),
     resourceLoaderOptions:{noExtensions:true,additionalExtensionPaths:paths,extensionFactories:[...nativeMcpExtensions(),workspaceToolExtension(),llamaExtension(runtime,dir),pivotTypedModelsExtension(runtime,join(dir,"models.json")),guard],
-      noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:!trusted,
+      // Only load skills resolved with workspace settings above. Default discovery
+      // against the empty loader settings would ignore project and user exclusions.
+      noSkills: true, additionalSkillPaths: profile.skillPaths,
+      noPromptTemplates:true,noThemes:true,noContextFiles:!trusted,
       appendSystemPromptOverride:base=>[...base,profile.role.appendSystemPrompt,"Use subagent_inbox for the verbatim instructions your parent sent."]}});
-  services.settingsManager=settings;
+  services.settingsManager = profile.settingsManager;
   await loadPivotTypedModels(runtime,join(dir,"models.json"));
   const loaded=services.resourceLoader.getExtensions();
   if(loaded.errors.length || services.diagnostics.some(d=>d.type==="error"))throw Error("Child extension startup failed: "+(loaded.errors[0]?.error??services.diagnostics[0]?.message));
@@ -94,7 +96,7 @@ export async function childServices(cwd:string,profile:Profile) {
   async function prepare(inner:AgentSessionLike,snapshot:Snapshot) {
     guards.ready = false;
     const next=await childProfile(cwd,snapshot);
-    if(JSON.stringify(next.required)!==JSON.stringify(profile.required)||nativeProjectTrusted(cwd,dir,settings)!==trusted)throw Error("Child extension configuration changed; reopen the runtime before continuing");
+    if(JSON.stringify(next.required)!==JSON.stringify(profile.required)||next.settingsManager.isProjectTrusted()!==trusted)throw Error("Child extension configuration changed; reopen the runtime before continuing");
     if(autoPath){
       // Ask the bound classifier about its own effective switches. Do not
       // infer interactive availability from a decorative status-bar label.
