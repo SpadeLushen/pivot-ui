@@ -761,6 +761,7 @@ export function AppShell() {
         onSessionsChange={handleSessionsChange}
         childLayout={childDisplay.listLayout}
         showChildren={childDisplay.showInList}
+        showRunningChildrenOnly={childDisplay.showRunningOnly}
         onChildListClick={childDisplay.openTarget === "right" ? (s) => {
           const parentId = s.subagent!.parentSessionId;
           const project = s.projectRoot ?? s.cwd;
@@ -900,6 +901,7 @@ export function AppShell() {
 
       {/* Left sidebar */}
       <div
+        inert={!sidebarOpen}
         className={`sidebar-container glass-sidebar${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}`}
         style={{
           background: "var(--bg-panel)",

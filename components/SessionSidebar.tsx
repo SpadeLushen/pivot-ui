@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Archive, Bot, Box, Check, ChevronDown, ChevronRight, Copy, Folder, FolderPlus, GitFork, List, LoaderCircle, MoreHorizontal, Network, PanelLeftClose, Pencil, PlugZap, Plus, RefreshCw, Settings, ScrollText, Tag, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeftRight, Bot, Box, Check, ChevronDown, ChevronRight, Copy, Folder, FolderPlus, GitFork, List, LoaderCircle, MoreHorizontal, Network, PanelLeftClose, Pencil, PlugZap, Plus, RefreshCw, Settings, ScrollText, Tag, Trash2, X } from "lucide-react";
 import type { SessionInfo } from "@/lib/types";
 import type { UnreadSessions, UnreadSnapshot } from "@/lib/session-unread";
 import { UnreadStateRecoveryNotice } from "./UnreadStateRecoveryNotice";
@@ -25,10 +25,12 @@ import { SessionSearchControl } from "./SessionSearchControl";
 import { useSessionSearch } from "@/hooks/useSessionSearch";
 import { useDraftActivity } from "@/hooks/useDraftActivity";
 import { DraftIndicator } from "./DraftIndicator";
+import { SessionArchiveIndicator } from "./SessionArchiveIndicator";
 
 interface Props {
   childLayout?: "branch"|"flat";
   showChildren?: boolean;
+  showRunningChildrenOnly?: boolean;
   onChildListClick?: (child:SessionInfo)=>void;
   selectedSessionId: string | null;
   selectedSessionIsSubagent?: boolean;
@@ -313,9 +315,20 @@ function AnimatedDropdown({
 
 
 
+interface SessionArchiveActions {
+  ids: ReadonlySet<string>;
+  searching: boolean;
+  onChange: (id: string, archived: boolean) => Promise<void>;
+}
+
 interface SessionTreeNode {
   session: SessionInfo;
   children: SessionTreeNode[];
+}
+
+function sessionTreeParent(session: SessionInfo, showForks: boolean, childBranches: boolean) {
+  if (session.subagent) return childBranches ? session.subagent.parentSessionId : undefined;
+  return showForks ? session.parentSessionId : undefined;
 }
 
 function buildSessionTree(sessions: SessionInfo[], showForkHierarchy: boolean, childBranches=false): SessionTreeNode[] {
@@ -333,7 +346,7 @@ function buildSessionTree(sessions: SessionInfo[], showForkHierarchy: boolean, c
   // Build a map of parentSessionId chains so we can resolve missing ancestors
   const parentOf = new Map<string, string>();
   for (const s of sessions) {
-    const parent = s.subagent ? childBranches && s.subagent.parentSessionId : showForkHierarchy && s.parentSessionId;
+    const parent = sessionTreeParent(s, showForkHierarchy, childBranches);
     if (parent) parentOf.set(s.id, parent);
   }
 
@@ -479,13 +492,31 @@ function SidebarNavigationAction({ label, disabled, onClick, children }: { label
   );
 }
 
-export function SessionSidebar({ childLayout="branch",showChildren=true,onChildListClick,selectedSessionId, selectedSessionIsSubagent = false, visibleChildSessionId = null, onSelectSession, onSessionsChange, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
+export function SessionSidebar({ childLayout = "branch", showChildren = true, showRunningChildrenOnly = false, onChildListClick, selectedSessionId, selectedSessionIsSubagent = false, visibleChildSessionId = null, onSelectSession, onSessionsChange, onSessionRenamed, onNewSession, restoringInitialSession, initialNewSessionCwd, onInitialRestoreDone, refreshKey, recentUserMessageWorkspaces = new Map(), onSessionDeleted, selectedCwd: selectedCwdProp, selectedProjectRoot, onCwdChange, onOpenFile, explorerRefreshKey, onAtMention, showExplorer = true, onOpenSkills, onOpenMcp, onOpenPlugins, onOpenPacks, onOpenSettings, onClose }: Props) {
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const { preferences } = usePreferences();
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
+  const [archivedIds, setArchivedIds] = useState<Set<string>>(() => new Set());
+  const [viewingArchive, setViewingArchive] = useState(false);
+  const [archiveError, setArchiveError] = useState<"read" | "save" | null>(null);
+  const archiveUpdateRef = useRef(0);
+  const toggleArchiveView = () => setViewingArchive((current) => !current);
+  const sessionListRef = useRef<HTMLDivElement>(null);
+  const viewToggleRef = useRef<HTMLButtonElement>(null);
+  const archiveFocus = useRef<{ id: string; index: number } | null>(null);
+  const showForks = preferences["fork-hierarchy-enabled"];
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const toggleCollapsed = (id: string) => {
+    setCollapsedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+  const revealSearchResult = useRef<string | null>(null);
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const listedSessions=useMemo(()=>showChildren?allSessions:allSessions.filter(s=>!s.subagent),[allSessions,showChildren]);
   const search = useSessionSearch(searchQuery);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -521,6 +552,14 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const unreadSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "success" && !readPending.has(id) && !subagentSessionIds.has(id))), [unreadSessions, readPending, subagentSessionIds]);
   const errorSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "error" && !readPending.has(id))), [unreadSessions, readPending]);
   const waitingSessionIds = useMemo(() => new Set(Object.keys(unreadSessions).filter((id) => unreadSessions[id] === "waiting")), [unreadSessions]);
+  // Both searches span the two lists but still respect subagent visibility.
+  const searchableSessions = useMemo(() => {
+    if (showChildren && !showRunningChildrenOnly) return allSessions;
+    return allSessions.filter((session) => {
+      if (!session.subagent) return true;
+      return showChildren && (runningSessionIds.has(session.id) || unreadSessions[session.id] === "error");
+    });
+  }, [allSessions, showChildren, showRunningChildrenOnly, runningSessionIds, unreadSessions]);
   const { records: workspaceRecords, ready: workspacesReady, error: workspaceError, refresh: refreshWorkspaces, update: updateWorkspace } = useWorkspaceRegistry();
   const hiddenWorkspaces = useMemo(() => new Set(workspaceRecords.filter((record) => record.removed).map((record) => record.path)), [workspaceRecords]);
   const activeRoot = allSessions.find((session) => session.cwd === selectedCwd)?.projectRoot
@@ -552,13 +591,21 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const listRequestRef = useRef(0);
   const loadSessions = useCallback(async (showLoading = false, manualRefresh = false) => {
     const request = ++listRequestRef.current;
+    const archiveUpdate = archiveUpdateRef.current;
     const unreadUpdate = unreadUpdateRef.current;
     try {
       if (showLoading) setLoading(true);
       const res = await fetch("/api/sessions");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json() as { sessions: SessionInfo[]; runningSessionIds?: string[] } & Partial<UnreadSnapshot>;
+      const data = await res.json() as { sessions: SessionInfo[]; archivedSessionIds: string[] | null; runningSessionIds?: string[] } & Partial<UnreadSnapshot>;
       if (listRequestRef.current !== request) return;
+      if (archiveUpdate === archiveUpdateRef.current) {
+        if (data.archivedSessionIds === null) setArchiveError("read");
+        else {
+          setArchivedIds(new Set(data.archivedSessionIds));
+          setArchiveError(null);
+        }
+      }
       setAllSessions(data.sessions);
       onSessionsChangeRef.current?.(data.sessions);
       // Treat the fetched status sets as an initial fallback only. Once SSE is
@@ -579,6 +626,51 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       if (listRequestRef.current === request) setLoading(false);
     }
   }, [applyUnreadSnapshot]);
+
+  const changeArchive = async (id: string, archived: boolean) => {
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // Track the focused row at commit time, not on click: the user may
+      // have moved to another control while the request was pending.
+      const list = sessionListRef.current;
+      const focused = document.activeElement?.closest<HTMLElement>("[data-session-id]");
+      if (list && focused?.dataset.sessionId === id && list.contains(focused)) {
+        const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-session-id]"));
+        archiveFocus.current = { id, index: rows.indexOf(focused) };
+      }
+      // Ignore older list responses without reloading every session per click.
+      archiveUpdateRef.current++;
+      setArchivedIds((current) => {
+        const next = new Set(current);
+        if (archived) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+      setArchiveError(null);
+    } catch {
+      setArchiveError((current) => current === "read" ? current : "save");
+    }
+  };
+
+  useLayoutEffect(() => {
+    const pending = archiveFocus.current;
+    const list = sessionListRef.current;
+    if (!pending || !list) return;
+    archiveFocus.current = null;
+    // Mixed search keeps the row; a regular list removes it. Prefer the
+    // next visible row, then the previous one, then the active toolbar.
+    const rows = list.querySelectorAll<HTMLElement>("[data-session-id]");
+    const current = list.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(pending.id)}"]`);
+    const row = current ?? rows[pending.index] ?? rows[pending.index - 1];
+    const target = row?.querySelector<HTMLElement>(".sidebar-session-main, input, button")
+      ?? (searchExpanded ? list.parentElement?.querySelector<HTMLInputElement>(".session-search-input-row input") : viewToggleRef.current);
+    target?.focus();
+  }, [archivedIds, searchExpanded]);
 
   const rebuildUnread = async () => {
     if (rebuildingUnread || !unreadStateCorrupt) return;
@@ -792,7 +884,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       // workspace's older session record. Ordinary switches restore it.
       const remembered = onSettled ? null : loadLastChat(root);
       let target = remembered?.kind === "session"
-        ? allSessions.find((s) => s.id === remembered.sessionId && (s.projectRoot ?? s.cwd) === root)
+        ? allSessions.find((s) => s.id === remembered.sessionId && !archivedIds.has(s.id) && (s.projectRoot ?? s.cwd) === root)
         : undefined;
       if (target && target.cwd !== cwd) {
         try {
@@ -808,6 +900,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
         }
       }
       if (signal.aborted) return null;
+      setViewingArchive(false);
       setSelectedCwd(cwd);
       if (target) onSelectSession(target);
       else onNewSession?.("", cwd, root);
@@ -826,7 +919,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       onSettled?.();
     }
     return null;
-  }, [allSessions, onSelectSession, onNewSession, hiddenWorkspaces, updateWorkspace]);
+  }, [allSessions, archivedIds, onSelectSession, onNewSession, hiddenWorkspaces, updateWorkspace]);
 
   // AppShell owns restoration by session ID. Only choose a default workspace
   // when it has no session to restore.
@@ -911,9 +1004,34 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const handleSelectSessionFromList = useCallback((s: SessionInfo) => {
     cancelSelection();
     if (s.cwd) setSelectedCwd(s.cwd);
-    if(s.subagent && onChildListClick)onChildListClick(s);else onSelectSession(s);
+    const archived = archivedIds.has(s.id);
+    // Reveal only this branch, including nested forks in the current list.
+    if ((allWorkspacesOpen || search.phrase) && collapsedIds.size) {
+      const byId = new Map(searchableSessions.map((session) => [session.id, session]));
+      const next = new Set(collapsedIds);
+      const visited = new Set<string>();
+      let parent = sessionTreeParent(s, showForks, childLayout === "branch");
+      while (parent && !visited.has(parent)) {
+        visited.add(parent);
+        const ancestor = byId.get(parent);
+        if (!ancestor || archivedIds.has(parent) !== archived || (ancestor.projectRoot ?? ancestor.cwd) !== (s.projectRoot ?? s.cwd)) break;
+        next.delete(parent);
+        parent = sessionTreeParent(ancestor, showForks, childLayout === "branch");
+      }
+      setCollapsedIds(next);
+    }
+    // Keep local results for browsing unless navigation changes the list.
+    // Global results must never be hidden behind a previous local query.
+    if (archived !== viewingArchive || allWorkspacesOpen) {
+      revealSearchResult.current = s.id;
+      setSearchQuery("");
+      setSearchExpanded(false);
+    }
+    setViewingArchive(archived);
+    if (s.subagent && onChildListClick) onChildListClick(s);
+    else onSelectSession(s);
     if (isMobile) onClose?.();
-  }, [isMobile, onClose, onSelectSession, onChildListClick, cancelSelection]);
+  }, [isMobile, onClose, onSelectSession, onChildListClick, cancelSelection, archivedIds, viewingArchive, allWorkspacesOpen, search.phrase, collapsedIds, searchableSessions, showForks, childLayout]);
 
   const handleNewSession = useCallback(() => {
     if (!selectedCwd) return;
@@ -923,6 +1041,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
     cancelSelection();
+    setViewingArchive(false);
     onNewSession?.(tempId, selectedCwd, projectRootFor(selectedCwd) ?? selectedCwd);
     if (isMobile && onNewSession) onClose?.();
   }, [selectedCwd, onNewSession, projectRootFor, isMobile, onClose, cancelSelection]);
@@ -1024,13 +1143,14 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   const sessionsByProject = useMemo(() => {
     const groups = new Map<string, SessionInfo[]>();
     for (const session of allSessions) {
+      if (archivedIds.has(session.id)) continue;
       const root = session.projectRoot ?? session.cwd;
       const group = groups.get(root);
       if (group) group.push(session);
       else groups.set(root, [session]);
     }
     return groups;
-  }, [allSessions]);
+  }, [allSessions, archivedIds]);
   const workspaceActivityByProject = useMemo(() => {
     const activity = new Map<string, WorkspaceActivity>();
     for (const [root, group] of sessionsByProject) {
@@ -1160,17 +1280,29 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   );
 
   const filteredSessions = useMemo(() => {
-    const group = selectedProject ? sessionsByProject.get(selectedProject) ?? [] : listedSessions;
-    const scoped = showChildren ? group : group.filter((s) => !s.subagent);
-    return search.phrase ? rankSessionMatches(scoped, search.phrase, search.contentIds) : scoped;
-  }, [listedSessions, sessionsByProject, showChildren, selectedProject, search.phrase, search.contentIds]);
+    const scoped = selectedProject
+      ? searchableSessions.filter((s) => (s.projectRoot ?? s.cwd) === selectedProject)
+      : searchableSessions;
+    if (search.phrase) return rankSessionMatches(scoped, search.phrase, search.contentIds);
+    return scoped.filter((s) => archivedIds.has(s.id) === viewingArchive);
+  }, [viewingArchive, archivedIds, searchableSessions, selectedProject, search.phrase, search.contentIds]);
 
   // Search is flat and already ranked; the normal tree sorts by activity.
-  const showForks = preferences["fork-hierarchy-enabled"];
   const sessionTree = useMemo(() => search.phrase
     ? filteredSessions.map((session) => ({ session, children: [] }))
     : buildSessionTree(filteredSessions, showForks, childLayout === "branch"),
     [filteredSessions, search.phrase, showForks, childLayout]);
+
+  useLayoutEffect(() => {
+    const id = revealSearchResult.current;
+    if (!id || allWorkspacesOpen || search.phrase) return;
+    revealSearchResult.current = null;
+    const button = sessionListRef.current?.querySelector<HTMLButtonElement>(
+      `[data-session-id="${CSS.escape(id)}"] .sidebar-session-main`
+    );
+    if (!isMobile) button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest" });
+  }, [allWorkspacesOpen, viewingArchive, search.phrase, isMobile]);
 
   return (
     <>
@@ -1404,15 +1536,32 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       {/* Recent conversations */}
       <div className="sidebar-session-section" style={{ flex: explorerOpen && (selectedCwdProp || selectedCwd) ? "1 1 0" : "1 1 auto", minHeight: 80, background: isMobile ? "var(--overlay-bg)" : undefined }}>
         <div className="sidebar-session-heading">
-          <span style={{ paddingLeft: 10 }}>{t("app.recentSessions")}</span>
+          <button
+            type="button"
+            className={`sidebar-session-view-toggle${viewingArchive ? " is-archive" : ""}`}
+            ref={viewToggleRef}
+            onClick={toggleArchiveView}
+            inert={searchExpanded}
+            title={t(viewingArchive ? "app.showRecentSessions" : "app.showArchivedSessions")}
+            aria-label={viewingArchive
+              ? `${t("app.archivedSessions")} · ${t("app.showRecentSessions")}`
+              : `${t("app.recentSessions")} · ${t("app.showArchivedSessions")}`}
+          >
+            <span className="sidebar-session-view-label">
+              {t(viewingArchive ? "app.archivedSessions" : "app.recentSessions")}
+            </span>
+            <ArrowLeftRight size={11} strokeWidth={2} aria-hidden="true" className="sidebar-session-view-switch" />
+          </button>
           <div className="sidebar-session-actions">
-            <button type="button" className="sidebar-new-session" disabled={!selectedCwd || pendingProject !== null} onClick={handleNewSession} title={t("nav.newSession")}>
+            <button type="button" className="sidebar-new-session" inert={searchExpanded} disabled={!selectedCwd || pendingProject !== null} onClick={handleNewSession} title={t("nav.newSession")}>
               <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
               <span>{t("nav.newSession")}</span>
             </button>
-            <SessionSearchControl query={searchQuery} onChange={setSearchQuery} enabled={search.enabled} />
+            <SessionSearchControl query={searchQuery} onChange={setSearchQuery} enabled={search.enabled}
+              expanded={searchExpanded} onExpandedChange={setSearchExpanded} />
             <button
               type="button"
+              inert={searchExpanded}
               onClick={() => loadSessions(false, true)}
               title={t("app.refreshSessions")}
               aria-label={t("app.refreshSessions")}
@@ -1422,7 +1571,19 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
           </div>
         </div>
         <div className="session-search-spacer" aria-hidden="true" />
-        <div className="sidebar-session-list">
+        <div ref={sessionListRef} className="sidebar-session-list" key={viewingArchive ? "archived" : "recent"}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const target = event.target;
+            if (!(target instanceof HTMLButtonElement) || !target.matches(".sidebar-session-main")) return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".sidebar-session-main"));
+            event.preventDefault();
+            buttons[buttons.indexOf(target) + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+          }}>
+          {archiveError && <div className="workspace-error" role="alert">
+            {t(archiveError === "read" ? "app.sessionArchiveReadFailed" : "app.sessionArchiveSaveFailed")}
+          </div>}
           {unreadStateCorrupt && <UnreadStateRecoveryNotice rebuilding={rebuildingUnread} error={unreadRebuildError} onRebuild={rebuildUnread} />}
           {(search.pending || search.indexing) && <div className="session-search-status" role="status">{t(search.indexing ? "sessionSearch.indexing" : "general.searching")}</div>}
           {search.error && <div className="workspace-error" role="alert">{search.error}</div>}
@@ -1438,13 +1599,15 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
           )}
           {!loading && !error && filteredSessions.length === 0 && (
             <div style={{ padding: "16px 14px", color: "var(--text-muted)", fontSize: 12 }}>
-              {t("app.noSessions")}
+              {t(viewingArchive && !search.phrase ? "app.noArchivedSessions" : "app.noSessions")}
             </div>
           )}
           {sessionTree.map((node) => (
             <SessionTreeItem
               key={node.session.id}
               node={node}
+              collapse={{ ids: collapsedIds, toggle: toggleCollapsed }}
+              archive={{ ids: archivedIds, searching: Boolean(search.phrase), onChange: changeArchive }}
               selectedSessionId={selectedSessionId}
               runningSessionIds={runningSessionIds}
               errorSessionIds={errorSessionIds}
@@ -1547,7 +1710,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       )}
     </div>
     <DirectoryPickerModal open={directoryPickerOpen} onClose={() => setDirectoryPickerOpen(false)} onSelect={selectWorkspaceDirectory} />
-    {allWorkspacesOpen && <AllWorkspacesModal entries={workspaceEntries} sessions={listedSessions}
+    {allWorkspacesOpen && <AllWorkspacesModal entries={workspaceEntries} sessions={searchableSessions} archivedIds={archivedIds}
       draftSessionIds={draftSessionIds} workspaceDraftUpdates={workspaceDraftUpdates}
       onClose={() => setAllWorkspacesOpen(false)} onSelect={handleProjectSelect} onSelectSession={handleSelectSessionFromList}
       onTag={setTagWorkspace} onUpdate={updateWorkspace} />}
@@ -1559,6 +1722,8 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
 function SessionTreeItem({
   node,
+  collapse,
+  archive,
   selectedSessionId,
   runningSessionIds,
   errorSessionIds,
@@ -1572,6 +1737,8 @@ function SessionTreeItem({
   isLastChild = false,
 }: {
   node: SessionTreeNode;
+  collapse: { ids: ReadonlySet<string>; toggle: (id: string) => void };
+  archive: SessionArchiveActions;
   selectedSessionId: string | null;
   runningSessionIds: Set<string>;
   errorSessionIds: Set<string>;
@@ -1584,7 +1751,7 @@ function SessionTreeItem({
   depth: number;
   isLastChild?: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = collapse.ids.has(node.session.id);
   const hasChildren = node.children.length > 0;
 
   return (
@@ -1603,6 +1770,7 @@ function SessionTreeItem({
         )}
         <SessionItem
           session={node.session}
+          archive={archive}
           isSelected={node.session.id === selectedSessionId}
           isRunning={runningSessionIds.has(node.session.id)}
           isWaiting={waitingSessionIds.has(node.session.id)}
@@ -1615,7 +1783,7 @@ function SessionTreeItem({
           depth={depth}
           hasChildren={hasChildren}
           collapsed={collapsed}
-          onToggleCollapse={() => setCollapsed((v) => !v)}
+          onToggleCollapse={() => collapse.toggle(node.session.id)}
         />
       </div>
       {hasChildren && !collapsed && (
@@ -1625,6 +1793,8 @@ function SessionTreeItem({
               key={child.session.id}
               isLastChild={index === node.children.length - 1}
               node={child}
+              collapse={collapse}
+              archive={archive}
               selectedSessionId={selectedSessionId}
               runningSessionIds={runningSessionIds}
               errorSessionIds={errorSessionIds}
@@ -1743,6 +1913,7 @@ function UnreadSessionIndicator() {
 
 function SessionItem({
   session,
+  archive,
   isSelected,
   isRunning,
   isWaiting,
@@ -1758,6 +1929,7 @@ function SessionItem({
   onToggleCollapse,
 }: {
   session: SessionInfo;
+  archive: SessionArchiveActions;
   isSelected: boolean;
   isRunning?: boolean;
   isWaiting?: boolean;
@@ -1778,12 +1950,41 @@ function SessionItem({
   const [renameValue, setRenameValue] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLButtonElement>(null);
+  const restoreMainFocus = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const title = sessionTitle(session);
+  const archived = archive.ids.has(session.id);
+  const status = isWaiting ? t("session.waiting") : isRunning ? t("session.running")
+    : isError ? t("session.failed") : isUnread ? t("session.unread") : "";
+  const tooltip = [title, archive.searching && archived && t("session.archived"), status].filter(Boolean).join(" · ");
+  const archiveLabel = t(archived ? "app.restoreSession" : "app.archiveSession");
+  const collapseLabel = t(collapsed ? "session.expandForks" : "session.collapseForks");
 
-  const startRename = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
+  useLayoutEffect(() => {
+    if (!actionsOpen) return;
+    rowRef.current?.scrollIntoView({ block: "nearest" });
+    const dismiss = (event: MouseEvent) => {
+      if (!rowRef.current?.contains(event.target as Node)) setActionsOpen(false);
+    };
+    document.addEventListener("click", dismiss, true);
+    return () => document.removeEventListener("click", dismiss, true);
+  }, [actionsOpen]);
+
+  useLayoutEffect(() => {
+    if (restoreMainFocus.current && !renaming && !confirmDelete) {
+      restoreMainFocus.current = false;
+      mainRef.current?.focus();
+    }
+  }, [renaming, confirmDelete]);
+
+  const startRename = useCallback(() => {
+    setActionsOpen(false);
     setRenameValue(session.name ?? "");
     setRenaming(true);
     setTimeout(() => inputRef.current?.select(), 0);
@@ -1806,35 +2007,55 @@ function SessionItem({
     }
   }, [renameValue, session.id, session.name, onRenamed]);
 
-  const handleDeleteClick = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleArchiveClick = async () => {
+    if (archiving || deleting) return;
+    setArchiving(true);
+    try {
+      await archive.onChange(session.id, !archived);
+    } finally {
+      setArchiving(false);
+      setActionsOpen(false);
+    }
+  };
+
+  const handleDeleteClick = useCallback(() => {
+    setActionsOpen(false);
     setConfirmDelete(true);
   }, []);
 
-  const handleDeleteConfirm = useCallback(async (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteConfirm = useCallback(async () => {
     setConfirmDelete(false);
     setDeleting(true);
     try {
-      await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       onDeleted?.(session.id);
     } catch {
       setDeleting(false);
     }
   }, [session.id, onDeleted]);
 
-  const handleDeleteCancel = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteCancel = useCallback(() => {
+    restoreMainFocus.current = true;
     setConfirmDelete(false);
   }, []);
 
-  // Fixed-height outer wrapper — content swaps in place so the list never reflows
   const ITEM_HEIGHT = 54;
 
   return (
     <div
-      className={`sidebar-session-item${isSelected ? " is-selected" : ""}`}
-      onClick={confirmDelete || renaming ? undefined : onClick}
+      ref={rowRef}
+      className={`sidebar-session-item${isSelected ? " is-selected" : ""}${actionsOpen ? " is-actions-open" : ""}`}
+      data-session-id={session.id}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || (!actionsOpen && !confirmDelete)) return;
+        event.stopPropagation();
+        if (confirmDelete) handleDeleteCancel();
+        else {
+          setActionsOpen(false);
+          moreRef.current?.focus();
+        }
+      }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => { setHovered(false); }}
       style={{
@@ -1843,7 +2064,6 @@ function SessionItem({
         alignItems: "center",
         paddingLeft: depth > 0 ? depth * 12 + 14 : 14,
         paddingRight: 8,
-        cursor: confirmDelete || renaming ? "default" : "pointer",
         background: confirmDelete
           ? "rgba(239,68,68,0.06)"
           : isSelected ? "var(--bg-selected)" : hovered ? "var(--bg-hover)" : "transparent",
@@ -1860,10 +2080,11 @@ function SessionItem({
         /* ── Delete confirmation: same height, two flat buttons ── */
         <>
           <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            Delete <span style={{ fontWeight: 600 }}>&ldquo;{title.slice(0, 22)}{title.length > 22 ? "…" : ""}&rdquo;</span>?
+            {t("session.deleteConfirm", { title })}
           </div>
           <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
             <button
+              aria-label={`${t("general.delete")} · ${title}`}
               onClick={handleDeleteConfirm}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 4,
@@ -1875,9 +2096,11 @@ function SessionItem({
               }}
             >
               <Trash2 size={12} strokeWidth={2} aria-hidden="true" />
-              Delete
+              {t("general.delete")}
             </button>
             <button
+              autoFocus
+              aria-label={`${t("general.cancel")} · ${title}`}
               onClick={handleDeleteCancel}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -1888,7 +2111,7 @@ function SessionItem({
                 whiteSpace: "nowrap",
               }}
             >
-              Cancel
+              {t("general.cancel")}
             </button>
           </div>
         </>
@@ -1897,11 +2120,15 @@ function SessionItem({
         <input
           ref={inputRef}
           value={renameValue}
+          aria-label={`${t("general.rename")} · ${title}`}
           onChange={(e) => setRenameValue(e.target.value)}
           onBlur={commitRename}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commitRename();
-            if (e.key === "Escape") setRenaming(false);
+            if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+            e.stopPropagation();
+            restoreMainFocus.current = true;
+            if (e.key === "Enter") e.currentTarget.blur();
+            else setRenaming(false);
           }}
           autoFocus
           style={{
@@ -1919,124 +2146,129 @@ function SessionItem({
       ) : (
         /* ── Normal view ── */
         <>
-          {/* Icon by session type: native subagent always uses Bot across Children, Flat, and Search; normal Fork uses GitFork when nested. */}
-          {session.subagent ? (
-            <Bot size={13} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
-          ) : depth > 0 ? (
-            <GitFork size={10} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
-          ) : null}
-          {isRunning && !isWaiting && <RunningSessionIndicator />}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                minWidth: 0,
-                fontSize: 12,
-                fontWeight: isSelected ? 500 : 400,
-                lineHeight: 1.4,
-                color: "var(--text)",
-              }}
-              title={isWaiting ? `${title} · Waiting for user interaction` : isRunning ? `${title} · Agent running…` : isError ? `${title} · Execution failed` : (!session.subagent && isUnread) ? `${title} · New activity` : title}
-            >
-              {isWaiting ? <WaitingSessionIndicator /> : !isRunning && (isError ? <ErrorSessionIndicator /> : (!session.subagent && isUnread) ? <UnreadSessionIndicator /> : null)}
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-                {title}
+          <button
+            ref={mainRef}
+            type="button"
+            className="sidebar-session-main"
+            aria-current={isSelected ? "true" : undefined}
+            title={tooltip}
+            onClick={() => { setActionsOpen(false); onClick(); }}
+          >
+            {/* Icon by session type: native subagent always uses Bot across Children, Flat, and Search; normal Fork uses GitFork when nested. */}
+            {session.subagent ? (
+              <Bot size={13} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
+            ) : depth > 0 ? (
+              <GitFork size={10} strokeWidth={2} aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }} />
+            ) : null}
+            {isRunning && !isWaiting && <RunningSessionIndicator />}
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 5,
+                  minWidth: 0,
+                  fontSize: 12,
+                  fontWeight: isSelected ? 500 : 400,
+                  lineHeight: 1.4,
+                  color: "var(--text)",
+                }}
+              >
+                {archive.searching && archived && <SessionArchiveIndicator />}
+                {isWaiting ? <WaitingSessionIndicator /> : !isRunning && (isError ? <ErrorSessionIndicator /> : (!session.subagent && isUnread) ? <UnreadSessionIndicator /> : null)}
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                  {title}
+                </span>
               </span>
-            </div>
-            <div style={{ marginTop: 2, display: "flex", alignItems: "center", gap: 8, color: "var(--text-dim)", fontSize: 11, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" }}>
-              {session.subagent && (
-                <span className="sidebar-subagent-role" title={session.subagent.name}>
-                  {session.subagent.name}
-                </span>
-              )}
-              <span title={session.modified}>{formatRelativeTime(session.modified)}</span>
-              <span>{session.messageCount} msgs</span>
-              {session.worktreeBranch && (
-                <span
-                  title={`Worktree: ${session.cwd}`}
-                  style={{ display: "flex", alignItems: "center", gap: 3, color: "var(--accent)", minWidth: 0, overflow: "hidden" }}
-                >
-                  <GitFork size={9} strokeWidth={2.4} aria-hidden="true" style={{ flexShrink: 0 }} />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{session.worktreeBranch}</span>
-                </span>
-              )}
-              {hasDraft && <DraftIndicator />}
-            </div>
-          </div>
+              <span style={{ marginTop: 2, display: "flex", alignItems: "center", gap: 8, color: "var(--text-dim)", fontSize: 11, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" }}>
+                {session.subagent && (
+                  <span className="sidebar-subagent-role" title={session.subagent.name}>
+                    {session.subagent.name}
+                  </span>
+                )}
+                <span title={session.modified}>{formatRelativeTime(session.modified)}</span>
+                <span>{session.messageCount} msgs</span>
+                {session.worktreeBranch && (
+                  <span
+                    title={`Worktree: ${session.cwd}`}
+                    style={{ display: "flex", alignItems: "center", gap: 3, color: "var(--accent)", minWidth: 0, overflow: "hidden" }}
+                  >
+                    <GitFork size={9} strokeWidth={2.4} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{session.worktreeBranch}</span>
+                  </span>
+                )}
+                {hasDraft && <DraftIndicator />}
+              </span>
+            </span>
+          </button>
 
-          {/* Collapse toggle — always visible when has children */}
           {hasChildren && (
             <button
-              onClick={(e) => { e.stopPropagation(); onToggleCollapse?.(); }}
-              title={collapsed ? "Expand forks" : "Collapse forks"}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "center",
-                width: 20, height: 20, padding: 0, flexShrink: 0,
-                background: "none", border: "none",
-                color: "var(--text-dim)", cursor: "pointer",
-                transform: collapsed ? "rotate(-90deg)" : "none",
-                transition: "transform 0.15s",
-              }}
+              type="button"
+              className="sidebar-session-collapse"
+              onClick={onToggleCollapse}
+              aria-expanded={!collapsed}
+              title={collapseLabel}
+              aria-label={`${collapseLabel} · ${title}`}
             >
-              <ChevronDown size={10} strokeWidth={1.8} aria-hidden="true" />
+              <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
-
-          {/* Action buttons — shown on hover */}
-          {hovered && (
-            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+          <button
+            ref={moreRef}
+            type="button"
+            className="sidebar-session-more"
+            aria-label={`${t("session.moreActions")} · ${title}`}
+            aria-expanded={actionsOpen}
+            onClick={() => setActionsOpen((open) => !open)}
+          >
+            <MoreHorizontal size={17} aria-hidden="true" />
+          </button>
+          <div className="sidebar-session-row-actions" data-busy={archiving || undefined}>
+            {!session.subagent && (
               <button
-                onClick={startRename}
-                title="Rename"
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  width: 32, height: 32, padding: 0,
-                  background: "var(--bg-hover)", border: "1px solid var(--border)",
-                  borderRadius: 7, color: "var(--text-muted)",
-                  cursor: "pointer", flexShrink: 0,
-                  transition: "background 0.12s, color 0.12s, border-color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-selected)";
-                  e.currentTarget.style.color = "var(--accent)";
-                  e.currentTarget.style.borderColor = "rgba(37,99,235,0.35)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                  e.currentTarget.style.borderColor = "var(--border)";
-                }}
+                type="button"
+                className="sidebar-session-row-action"
+                onClick={handleArchiveClick}
+                disabled={deleting}
+                aria-disabled={archiving || undefined}
+                aria-busy={archiving || undefined}
+                title={archiveLabel}
+                aria-label={`${archiveLabel} · ${title}`}
               >
-                <Pencil size={14} strokeWidth={2} aria-hidden="true" />
+                {archiving ? (
+                  <LoaderCircle size={13} strokeWidth={2.2} aria-hidden="true" className="sidebar-session-action-spinner" />
+                ) : archived ? (
+                  <ArchiveRestore size={13} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Archive size={13} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span className="sidebar-session-action-label">{t(archived ? "session.restore" : "session.archive")}</span>
               </button>
-              <button
-                onClick={handleDeleteClick}
-                title={t("general.delete")}
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  width: 32, height: 32, padding: 0,
-                  background: "var(--bg-hover)", border: "1px solid var(--border)",
-                  borderRadius: 7, color: "var(--text-muted)",
-                  cursor: "pointer", flexShrink: 0,
-                  transition: "background 0.12s, color 0.12s, border-color 0.12s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(239,68,68,0.08)";
-                  e.currentTarget.style.color = "#ef4444";
-                  e.currentTarget.style.borderColor = "rgba(239,68,68,0.35)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                  e.currentTarget.style.borderColor = "var(--border)";
-                }}
-              >
-                <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              className="sidebar-session-row-action"
+              onClick={startRename}
+              disabled={archiving || deleting}
+              title={t("general.rename")}
+              aria-label={`${t("general.rename")} · ${title}`}
+            >
+              <Pencil size={13} strokeWidth={2} aria-hidden="true" />
+              <span className="sidebar-session-action-label">{t("general.rename")}</span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-session-row-action is-danger"
+              onClick={handleDeleteClick}
+              disabled={archiving || deleting}
+              title={t("general.delete")}
+              aria-label={`${t("general.delete")} · ${title}`}
+            >
+              <Trash2 size={13} strokeWidth={2} aria-hidden="true" />
+              <span className="sidebar-session-action-label">{t("general.delete")}</span>
+            </button>
+          </div>
         </>
       )}
     </div>

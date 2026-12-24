@@ -53,6 +53,18 @@ content search is disabled, and ignore obsolete requests. Sidebar results stay
 within the selected workspace. Both surfaces list matching session titles
 before message-only hits, newest modified first within each tier.
 
+Both searches include regular and archived sessions, regardless of the
+current list. An archive icon marks archived results. Opening a result from
+the other list closes the search and switches lists without changing the
+session's archive status. Opening a result from All workspaces also clears
+any previous sidebar query and expands the selected session's ancestors.
+Subagent visibility settings still apply.
+
+In the sidebar, use ↑/↓ between session titles and Enter or Space to open
+a session. Escape closes the search field and returns focus to Search.
+On touchscreens, open **More actions** on a row to archive, restore,
+rename, or delete it.
+
 Within each status/tag group, All workspaces ranks workspaces by their best
 hit: name, path, session title, message, then tag-only. Ties use workspace
 name and path. Only this view requests `previews=1`: for each session with

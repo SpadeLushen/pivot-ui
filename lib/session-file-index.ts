@@ -92,6 +92,27 @@ export async function indexedSessionPath(id: string) {
   return (await getState().snapshot).paths.get(id);
 }
 
+/** Check the immutable first entry without loading or migrating a whole transcript. */
+export async function readSessionChildIdentity(path: string, id: string) {
+  const input = createReadStream(path, { encoding: "utf8" });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  let foundHeader = false;
+  try {
+    for await (const line of lines) {
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (entry == null) continue;
+      if (foundHeader) return childIdentity(entry, id);
+      if (entry.type !== "session" || entry.id !== id) throw new Error("Session header mismatch");
+      foundHeader = true;
+    }
+    if (!foundHeader) throw new Error("Missing session header");
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+
 async function summarize(path: string, fileMtime: number): Promise<SessionSummary | null> {
   const input = createReadStream(path, { encoding: "utf8" });
   const lines = createInterface({ input, crlfDelay: Infinity });

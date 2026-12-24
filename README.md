@@ -22,6 +22,7 @@ Pivot UI is an independently maintained fork of [agegr/pi-web](https://github.co
 ## Built for active agent work
 
 - **Resume real sessions**: browse local pi sessions by project, follow live streaming output, inspect context and cost, then continue from where you left off.
+- **Archive sessions**: choose **Archive session** on a row to hide it from the main list. On touchscreens, tap **More actions** first. Click the **Sessions** heading to switch to **Archived** and restore sessions. Both workspace and global search include archived sessions. Opening a result switches to its list without changing its archive status. Forks can be archived independently; subagent sessions cannot be archived.
 - **Explore without losing a path**: fork a session into a new file or switch between in-session branches. Export a conversation as standalone HTML when you need to share it.
 - **Keep the project beside the chat**: browse the workspace, mention files with `@`, and preview source, Markdown, HTML, images, audio, PDF, and DOCX without leaving the conversation.
 - **Review the actual change**: open Changes, branch comparisons, and commit history in the right panel, with unified or side-by-side diffs for an individual file.

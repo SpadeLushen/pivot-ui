@@ -7,12 +7,18 @@ import type { SessionSearchResult } from "@/lib/session-search-types";
 export function useSessionSearch(query: string, includePreviews = false) {
   const { preferences } = usePreferences();
   const enabled = preferences["session-search-enabled"];
-  const [phrase, setPhrase] = useState("");
+  const [debouncedPhrase, setDebouncedPhrase] = useState("");
+  // Clearing search should reveal the destination list without waiting for the debounce.
+  const phrase = query.trim() ? debouncedPhrase : "";
   const [result, setResult] = useState<{ query: string; path: string; ids: string[]; previews?: SessionSearchResult["previews"]; indexing: boolean; error: string }>({
     query: "", path: "", ids: [], indexing: false, error: "",
   });
   useEffect(() => {
-    const timer = setTimeout(() => setPhrase(query.trim()), 500);
+    if (!query.trim()) {
+      setDebouncedPhrase("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedPhrase(query.trim()), 500);
     return () => clearTimeout(timer);
   }, [query]);
   useEffect(() => {

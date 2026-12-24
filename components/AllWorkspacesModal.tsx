@@ -10,6 +10,7 @@ import { groupWorkspaces, matchingWorkspaceSessions, type WorkspaceEntry, type W
 import { WorkspaceDialog, WorkspaceTag } from "./WorkspaceDialog";
 import { useSessionSearch } from "@/hooks/useSessionSearch";
 import { DraftIndicator } from "./DraftIndicator";
+import { SessionArchiveIndicator } from "./SessionArchiveIndicator";
 import type { SessionSearchResult } from "@/lib/session-search-types";
 import { WorkspaceMessagePreview } from "./WorkspaceMessagePreview";
 
@@ -30,7 +31,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-function WorkspaceRow({ entry, showTag, query, sessions, previews, draftSessionIds, workspaceDraftUpdates, onSelect, onSelectSession, onBeginNavigate, isCurrentNavigate, onTag, onUpdate }: Pick<Props, "onSelect" | "onSelectSession" | "onTag" | "onUpdate" | "draftSessionIds" | "workspaceDraftUpdates"> & { entry: WorkspaceEntry; showTag: boolean; query: string; sessions: SessionInfo[]; previews: SessionSearchResult["previews"]; onBeginNavigate: () => number; isCurrentNavigate: (seq: number) => boolean }) {
+function WorkspaceRow({ entry, showTag, query, sessions, previews, archivedIds, draftSessionIds, workspaceDraftUpdates, onSelect, onSelectSession, onBeginNavigate, isCurrentNavigate, onTag, onUpdate }: Pick<Props, "onSelect" | "onSelectSession" | "onTag" | "onUpdate" | "archivedIds" | "draftSessionIds" | "workspaceDraftUpdates"> & { entry: WorkspaceEntry; showTag: boolean; query: string; sessions: SessionInfo[]; previews: SessionSearchResult["previews"]; onBeginNavigate: () => number; isCurrentNavigate: (seq: number) => boolean }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,9 +99,12 @@ function WorkspaceRow({ entry, showTag, query, sessions, previews, draftSessionI
     </div>
     {sessions.map((session) => {
       const preview = previews?.[session.id];
+      const archived = archivedIds.has(session.id);
       return <button key={session.id} type="button" className="workspace-session-result"
-        disabled={busy} onClick={() => void openSession(session)} title={sessionTitle(session)}>
+        disabled={busy} onClick={() => void openSession(session)}
+        title={archived ? `${sessionTitle(session)} · ${t("session.archived")}` : sessionTitle(session)}>
         <span className="workspace-session-heading">
+          {archived && <SessionArchiveIndicator />}
           {session.subagent && <Bot size={13} strokeWidth={2} aria-hidden="true" className="workspace-session-subagent-icon" />}
           <span className="workspace-session-title"><HighlightMatch text={sessionTitle(session)} query={query} /></span>
           <span className="workspace-session-meta">{session.subagent && <span className="sidebar-subagent-role" title={session.subagent.name}>{session.subagent.name}</span>}<span title={session.modified}>{formatRelativeTime(session.modified)}</span><span>{session.messageCount} msgs</span>{draftSessionIds.has(session.id) && <DraftIndicator />}</span>
@@ -115,6 +119,7 @@ function WorkspaceRow({ entry, showTag, query, sessions, previews, draftSessionI
 interface Props {
   entries: WorkspaceEntry[];
   sessions: SessionInfo[];
+  archivedIds: ReadonlySet<string>;
   draftSessionIds: ReadonlySet<string>;
   workspaceDraftUpdates: ReadonlyMap<string, number>;
   onClose: () => void;
@@ -124,7 +129,7 @@ interface Props {
   onUpdate: (patch: WorkspacePatch) => Promise<void>;
 }
 
-export function AllWorkspacesModal({ entries, sessions, draftSessionIds, workspaceDraftUpdates, onClose, onSelect, onSelectSession, onTag, onUpdate }: Props) {
+export function AllWorkspacesModal({ entries, sessions, archivedIds, draftSessionIds, workspaceDraftUpdates, onClose, onSelect, onSelectSession, onTag, onUpdate }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"status" | "tag">("status");
@@ -166,7 +171,7 @@ export function AllWorkspacesModal({ entries, sessions, draftSessionIds, workspa
           // omits the per-row tag prefix to avoid repeating it.
           <WorkspaceRow key={entry.path} entry={entry} showTag={mode === "status"} query={search.phrase}
             sessions={matchingSessions.get(entry.path) ?? []} previews={search.previews} onTag={onTag} onUpdate={onUpdate}
-            draftSessionIds={draftSessionIds} workspaceDraftUpdates={workspaceDraftUpdates}
+            archivedIds={archivedIds} draftSessionIds={draftSessionIds} workspaceDraftUpdates={workspaceDraftUpdates}
             onBeginNavigate={beginNavigate} isCurrentNavigate={isCurrentNavigate}
             onSelect={(path) => { beginNavigate(); onSelect(path); onClose(); }}
             onSelectSession={(session) => { onSelectSession(session); onClose(); }} />)}

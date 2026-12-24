@@ -14,10 +14,11 @@ import {
   readSessionHeader,
 } from "@/lib/session-reader";
 import { childStarting, clearRpcSessionError, getRpcSession } from "@/lib/rpc-manager";
+import { setSessionArchived } from "@/lib/session-archive";
 import { setUnreadSession } from "@/lib/session-unread";
 import { sessionDirectoryMissing } from "@/lib/session-working-directory";
 import { resolveSessionProject } from "@/lib/worktree";
-import { fileStamp } from "@/lib/session-file-index";
+import { fileStamp, readSessionChildIdentity } from "@/lib/session-file-index";
 
 function checkDirectory(cwd: string | undefined, params: URLSearchParams) {
   if (cwd && params.has("checkCwd")) {
@@ -203,20 +204,29 @@ export async function GET(
   }
 }
 
-// PATCH /api/sessions/[id]  body: { name: string }
+// PATCH /api/sessions/[id]  body: { name: string } or { archived: boolean }
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   try {
-    const { name } = await req.json() as { name?: string };
-    if (typeof name !== "string") {
-      return NextResponse.json({ error: "name is required" }, { status: 400 });
+    const { name, archived } = (await req.json().catch(() => null)) ?? {};
+    const rename = typeof name === "string" && archived === undefined;
+    const changeArchive = typeof archived === "boolean" && name === undefined;
+    if (!rename && !changeArchive) {
+      return NextResponse.json({ error: "Expected a name or an archived flag" }, { status: 400 });
     }
     const filePath = await resolveSessionPath(id);
     if (!filePath) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+    if (changeArchive) {
+      if (archived && await readSessionChildIdentity(filePath, id)) {
+        return NextResponse.json({ error: "Subagent sessions cannot be archived" }, { status: 409 });
+      }
+      setSessionArchived(id, archived);
+      return NextResponse.json({ ok: true });
     }
     const sm = SessionManager.open(filePath);
     if(childIdentity(sm.getEntries()[0],id)){
@@ -271,6 +281,7 @@ export async function DELETE(
     await getRpcSession(id)?.destroyAndWait();
     clearRpcSessionError(id);
     unlinkSync(filePath);
+    try { setSessionArchived(id, false); } catch (error) { console.error("[pivot-ui] failed to remove session archive entry:", error); }
     try { setUnreadSession(id, null); } catch (error) { console.error("[pivot-ui] failed to remove unread state:", error); }
     invalidateSessionPathCache(id);
     invalidateSessionListCache();

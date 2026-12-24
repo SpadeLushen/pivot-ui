@@ -1,24 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
-export function SessionSearchControl({ query, onChange, enabled }: {
+export function SessionSearchControl({ query, onChange, enabled, expanded, onExpandedChange }: {
   query: string; onChange: (value: string) => void; enabled: boolean;
+  expanded: boolean; onExpandedChange: (expanded: boolean) => void;
 }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const region = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const searching = Boolean(query.trim());
-  const closeSearch = useCallback(() => {
-    input.current?.blur();
-    setExpanded(false);
-  }, []);
+  const closeSearch = useCallback((restoreFocus = false) => {
+    returnFocus.current = restoreFocus;
+    onExpandedChange(false);
+  }, [onExpandedChange]);
   useLayoutEffect(() => {
-    if (!expanded) return;
+    if (!expanded) {
+      if (returnFocus.current) trigger.current?.focus({ preventScroll: true });
+      returnFocus.current = false;
+      return;
+    }
     const search = region.current;
     const heading = search?.closest<HTMLElement>(".sidebar-session-heading");
     const section = heading?.closest<HTMLElement>(".sidebar-session-section");
@@ -51,21 +57,26 @@ export function SessionSearchControl({ query, onChange, enabled }: {
     return () => document.removeEventListener("click", outside);
   }, [expanded, searching, closeSearch]);
   return <div ref={anchor} className={`session-search-anchor${expanded ? " is-expanded" : ""}`}>
-    <button type="button" className="session-search-trigger" aria-label={t("general.search")}
-      aria-expanded={expanded} aria-hidden={expanded} tabIndex={expanded ? -1 : 0}
-      onClick={() => setExpanded(true)}><Search size={16} /></button>
+    <button ref={trigger} type="button" className="session-search-trigger" aria-label={t("general.search")}
+      aria-expanded={expanded} inert={expanded}
+      onClick={() => onExpandedChange(true)}><Search size={16} /></button>
     <div ref={region} className={`session-search-float${expanded ? " is-expanded" : ""}`}
-      inert={!expanded} aria-hidden={!expanded}>
+      inert={!expanded} aria-hidden={!expanded}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.stopPropagation();
+        onChange("");
+        closeSearch(true);
+      }}>
       <div className="session-search-input-row">
         <input ref={input} value={query} tabIndex={expanded ? 0 : -1}
           aria-hidden={!expanded} aria-label={t("sessionSearch.placeholder")}
           placeholder={t("sessionSearch.placeholder")} maxLength={1000}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Escape") { onChange(""); closeSearch(); } }} />
-        <button type="button" aria-expanded={expanded}
+          onChange={(event) => onChange(event.target.value)} />
+        <button type="button"
           aria-label={t(searching ? "general.clearSearch" : "general.close")}
           onClick={() => {
-            if (!searching) closeSearch();
+            if (!searching) closeSearch(true);
             else { onChange(""); input.current?.focus(); }
           }}><X size={16} /></button>
       </div>
