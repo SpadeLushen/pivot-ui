@@ -14,6 +14,7 @@ interface RefreshEntry {
   promise: Promise<ModelRefreshResult>;
   result?: ModelRefreshResult;
   checkedAt?: number;
+  recommendation?: string;
   waiters: number;
 }
 declare global { var __pivotCatalogRefreshes: Map<string, RefreshEntry> | undefined; }
@@ -24,7 +25,7 @@ const CACHE_MS = 60_000;
 
 // File metadata only: never retain credentials or expose their fingerprints to the browser.
 function configurationRevision(): string {
-  return ["auth.json", "models.json", "pivot-models.json"].map((file) => {
+  return ["auth.json", "models.json"].map((file) => {
     try {
       const stat = statSync(join(getAgentDir(), file));
       return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
@@ -43,8 +44,15 @@ export function modelCatalogRefreshStatus(provider: string, cwd: string): ModelC
     checkedAt: entry.checkedAt, error: entry.result.error };
 }
 
+/** Only an authenticated, current refresh can supply a display hint. */
+export function freshRecommendation(provider: string, cwd: string) {
+  const entry = entries().get(key(provider));
+  if (entry?.recommendation && modelCatalogRefreshStatus(provider, cwd).state === "fresh") return entry.recommendation;
+}
+
 export async function refreshModelCatalog(provider: string, options: {
   cwd?: string; signal?: AbortSignal; force?: boolean; runtime?: ModelRuntime;
+  onBorrow?: (work: Promise<unknown>) => void;
 } = {}): Promise<ModelRefreshResult> {
   if (options.signal?.aborted) return failure("models.refreshCancelled", 408);
   if (process.env.PI_OFFLINE !== undefined) return failure("models.refreshOffline", 409);
@@ -70,7 +78,7 @@ export async function refreshModelCatalog(provider: string, options: {
       promise: Promise.resolve(failure("models.refreshCancelled", 408)) };
     entries().set(id, entry);
     const current = entry;
-    entry.promise = executeRefresh(provider, entry, options.runtime).then((result) => {
+    entry.promise = executeRefresh(provider, entry, options.runtime, options.onBorrow).then((result) => {
       current.result = result; current.checkedAt = Date.now();
       return result;
     });
@@ -108,27 +116,36 @@ function withRefreshSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-async function executeRefresh(providerId: string, entry: RefreshEntry, runtime?: ModelRuntime): Promise<ModelRefreshResult> {
+async function executeRefresh(providerId: string, entry: RefreshEntry, borrowed?: ModelRuntime,
+  onBorrow?: (work: Promise<unknown>) => void): Promise<ModelRefreshResult> {
   const signal = entry.controller.signal;
   const timeout = setTimeout(() => entry.controller.abort(), 30_000);
   const untrack = trackModelCatalogRefresh(entry.controller);
   let attempted = false;
   try {
-    return await withRefreshSignal((async () => {
-      runtime ??= (await createPivotAgentSessionServices({ cwd: entry.cwd, modelRuntimeSignal: signal })).modelRuntime;
-      signal.throwIfAborted();
-      const provider = runtime.getProvider(providerId);
-      if (!provider) return failure("models.refreshInvalidProvider", 404);
-      if (!provider.refreshModels) return failure("models.refreshUnsupported", 501);
-      if (runtime.getError()) return failure("models.configurationInvalid", 409);
-      if (!(await runtime.checkAuth(providerId, { signal }))) return failure("models.refreshNeedsAuth", 409);
-      signal.throwIfAborted();
-      attempted = true;
-      const result = await runtime.refresh({ providers: [providerId], allowNetwork: true, force: true, signal });
-      if (result.aborted || signal.aborted) return failure("models.refreshCancelled", 408);
-      if (result.errors.size) return failure("models.refreshFailed", 502);
-      return { ok: true, status: 200 };
-    })(), signal);
+    const work = (async (): Promise<ModelRefreshResult> => {
+      const runtime = borrowed ?? (await createPivotAgentSessionServices({ cwd: entry.cwd, modelRuntimeSignal: signal })).modelRuntime;
+      try {
+        signal.throwIfAborted();
+        const provider = runtime.getProvider(providerId);
+        if (!provider) return failure("models.refreshInvalidProvider", 404);
+        if (!provider.refreshModels) return failure("models.refreshUnsupported", 501);
+        if (runtime.getError()) return failure("models.configurationInvalid", 409);
+        if (!(await runtime.checkAuth(providerId, { signal }))) return failure("models.refreshNeedsAuth", 409);
+        signal.throwIfAborted();
+        attempted = true;
+        const result = await runtime.refresh({ providers: [providerId], allowNetwork: true, force: true, signal });
+        if (result.aborted || signal.aborted) return failure("models.refreshCancelled", 408);
+        if (result.errors.size) return failure("models.refreshFailed", 502);
+        try { entry.recommendation = runtime.getProvider(providerId)?.getDefaultModelId?.(); }
+        catch { /* An unavailable recommendation does not invalidate the catalog. */ }
+        return { ok: true, status: 200 };
+      } finally {
+        if (!borrowed) await runtime.dispose();
+      }
+    })();
+    if (borrowed) onBorrow?.(work);
+    return await withRefreshSignal(work, signal);
   } catch {
     // Provider diagnostics can contain credentials. Only fixed error codes cross this boundary.
     return failure(signal.aborted ? "models.refreshCancelled" : "models.refreshFailed", signal.aborted ? 408 : 500);

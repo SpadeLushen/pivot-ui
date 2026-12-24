@@ -15,6 +15,7 @@ export interface ModelsData {
   models: Record<string, string>;
   modelList: ModelPickerEntry[];
   defaultModel: { provider: string; modelId: string } | null;
+  defaultModelResolved?: boolean;
   defaultThinkingLevel: string | null;
   thinkingLevels: Record<string, string[]>;
   subagentThinkingLevelOverrides?: Record<string, string[]>;

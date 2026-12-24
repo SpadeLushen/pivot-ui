@@ -14,8 +14,8 @@ import { ModelLabel as SourceLabel, ModelSearch } from "./PiModelControls";
 import { searchModels, type ModelMetadata } from "@/lib/model-search";
 import { clearDraft, getDraft, setDraft, type ChatDraftAttachment } from "@/lib/draft-store";
 import {
-  buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
-  type AtQueryMatch, type FileIndexEntry,
+  buildEntriesFromFiles, buildAtInsertText, fileCompletionAt, filterFileEntries,
+  type FileCompletion, type FileIndexEntry,
 } from "@/lib/file-fuzzy";
 import { FolderIcon, getFileIcon } from "./FileIcons";
 import { DEFAULT_MAX_ATTACHMENT_BYTES, formatBytes, type ChatAttachment } from "@/lib/types";
@@ -315,7 +315,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     input: string; draftKey?: string; cwd?: string | null;
     items: SlashArgumentCompletion[]; error?: boolean;
   } | null>(null);
-  const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
+  const [atQuery, setAtQuery] = useState<FileCompletion | null>(null);
   const [atMenuOpen, setAtMenuOpen] = useState(false);
   const [atActiveIndex, setAtActiveIndex] = useState(0);
   const [fileIndex, setFileIndex] = useState<{ cwd: string; entries: FileIndexEntry[]; truncated: boolean } | null>(null);
@@ -339,7 +339,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const slashItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const atItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const fileIndexMetaRef = useRef<{ cwd: string; fetchedAt: number } | null>(null);
-  const fileIndexFetchingRef = useRef<string | null>(null);
+  const fileIndexFetchingRef = useRef<AbortController | null>(null);
   const draftKeyRef = useRef(draftKey);
   const valueRef = useRef(value);
   const composerSendRef = useRef(false);
@@ -812,15 +812,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const canQueueStreamingMessage = !missingCwd && !suspended && hasInputText && attachments.length === 0 && !isInputSending;
 
   // ── @ file autocomplete ──────────────────────────────────────────────────
-  // Recomputed from the text before the caret on every change/caret move.
-  // Disabled entirely when there is no cwd (new session without a directory).
-  const updateAtQuery = useCallback((text: string, cursor: number | null) => {
-    if (!cwd || suspendedRef.current) {
+  useLayoutEffect(() => {
+    setAtQuery(null);
+    setAtServerResult(null);
+    setFileIndexLoading(false);
+    return () => {
+      fileIndexFetchingRef.current?.abort();
+      fileIndexFetchingRef.current = null;
+    };
+  }, [cwd]);
+
+  const updateAtQuery = useCallback((el: HTMLTextAreaElement) => {
+    if (!cwd || suspendedRef.current || el.selectionStart !== el.selectionEnd) {
       setAtQuery(null);
       return;
     }
-    const pos = cursor ?? text.length;
-    setAtQuery(extractAtQuery(text.slice(0, pos)));
+    const { value, selectionStart } = el;
+    setAtQuery(previous => fileCompletionAt(value, selectionStart, previous));
   }, [cwd]);
 
   const atQueryText = atQuery?.query ?? null;
@@ -840,8 +848,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (!needsServerSearch || !cwd || !atQueryText) return;
     const fetchCwd = cwd;
     const query = atQueryText;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}&q=${encodeURIComponent(query)}`)
+      fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}&q=${encodeURIComponent(query)}`, { signal: controller.signal })
         .then((res) => {
           if (!res.ok) throw new Error(`file search failed: ${res.status}`);
           return res.json() as Promise<{ matches?: FileIndexEntry[] }>;
@@ -851,7 +860,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
           // Keep showing local matches; the next keystroke retries.
         });
     }, 150);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [needsServerSearch, atQueryText, cwd]);
 
   const serverResultInUse = needsServerSearch
@@ -880,24 +889,27 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (!atTokenActive || !cwd) return;
     const meta = fileIndexMetaRef.current;
     if (meta && meta.cwd === cwd && Date.now() - meta.fetchedAt < 10_000) return;
-    if (fileIndexFetchingRef.current === cwd) return;
-    fileIndexFetchingRef.current = cwd;
+    if (fileIndexFetchingRef.current) return;
+    const controller = new AbortController();
+    fileIndexFetchingRef.current = controller;
     const fetchCwd = cwd;
     setFileIndexLoading(true);
-    fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}`)
+    fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`file index failed: ${res.status}`);
         return res.json() as Promise<{ files?: string[]; truncated?: boolean }>;
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
         setFileIndex({ cwd: fetchCwd, entries: buildEntriesFromFiles(data.files ?? []), truncated: !!data.truncated });
         fileIndexMetaRef.current = { cwd: fetchCwd, fetchedAt: Date.now() };
       })
       .catch(() => {
         // Leave any previous index in place; next open retries.
-        fileIndexMetaRef.current = null;
+        if (!controller.signal.aborted) fileIndexMetaRef.current = null;
       })
       .finally(() => {
+        if (controller.signal.aborted) return;
         fileIndexFetchingRef.current = null;
         setFileIndexLoading(false);
       });
@@ -906,7 +918,12 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const applyAtCompletion = useCallback((entry: FileIndexEntry) => {
     if (!atQuery) return;
     const ta = textareaRef.current;
-    const cursor = ta?.selectionStart ?? value.length;
+    const { cursor } = atQuery;
+    if (!ta || ta.selectionStart !== cursor || ta.selectionEnd !== cursor
+      || ta.value !== atQuery.value || value !== atQuery.value) {
+      setAtQuery(null);
+      return;
+    }
     const before = value.slice(0, atQuery.start);
     let after = value.slice(cursor);
     // Completing inside a quoted token (@"my dir/… with the caret before the
@@ -919,15 +936,15 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     const newValue = before + insert.text + after;
     const newPos = before.length + insert.cursorOffset;
     setValue(newValue);
-    // setValue alone does not fire onChange — re-derive the token here. Files
-    // end with a space (token closes, menu hides); directories end with "/"
-    // before the caret (token stays open for drill-down into the directory).
-    setAtQuery(extractAtQuery(newValue.slice(0, newPos)));
+    setAtQuery(entry.isDir ? {
+      start: before.length, cursor: newPos, value: newValue, directory: entry.path,
+      query: entry.path + "/", quoted: insert.text.startsWith('"'),
+    } : null);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
-      if (!el) return;
-      if (!suspendedRef.current) el.focus();
+      if (!el || el.value !== newValue) return;
       el.setSelectionRange(newPos, newPos);
+      if (!suspendedRef.current) el.focus();
       if (!suspendedRef.current) resizeComposerTextarea(el);
     });
   }, [atQuery, value]);
@@ -1822,12 +1839,9 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               valueRef.current = e.target.value;
               setValue(e.target.value);
               setSlashInteractive(e.target.value.startsWith("/"));
-              updateAtQuery(e.target.value, e.target.selectionStart);
+              updateAtQuery(e.currentTarget);
             }}
-            onSelect={(e) => {
-              const el = e.currentTarget;
-              updateAtQuery(el.value, el.selectionStart);
-            }}
+            onSelect={(e) => updateAtQuery(e.currentTarget)}
             onKeyDown={handleKeyDown}
             enterKeyHint={isMobile ? "enter" : undefined}
             onCompositionStart={() => {
@@ -1836,8 +1850,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             onCompositionEnd={(e) => {
               isComposingRef.current = false;
               lastCompositionEndAtRef.current = Date.now();
-              const el = e.currentTarget;
-              updateAtQuery(el.value, el.selectionStart);
+              updateAtQuery(e.currentTarget);
             }}
             onInput={handleInput}
             onPaste={handlePaste}

@@ -16,13 +16,17 @@ type Params = { params: Promise<{ provider: string }> };
 export async function GET(_req: Request, { params }: Params) {
   const { provider } = await params;
   const runtime = await createPivotModelRuntime({}, provider === LEGACY_AZURE_PROVIDER);
-  const llama = provider === LLAMA_ID ? await llamaSetup(runtime) : undefined;
-  const status = runtime.getProviderAuthStatus(provider);
-  const displayName = runtime.getProvider(provider)?.name ?? provider;
-  const modelCounts = modelTypeCounts(runtime, provider);
-  const models = Object.values(modelCounts).reduce((sum, count) => sum + count, 0);
-  const storedType = (await runtime.listCredentials()).find((credential) => credential.providerId === provider)?.type;
-  return NextResponse.json({ provider, displayName, configured: status.configured && !runtime.isUsingOAuth(provider), source: status.source, models, modelCounts, storedType, ...llama });
+  try {
+    const llama = provider === LLAMA_ID ? await llamaSetup(runtime) : undefined;
+    const status = runtime.getProviderAuthStatus(provider);
+    const displayName = runtime.getProvider(provider)?.name ?? provider;
+    const modelCounts = modelTypeCounts(runtime, provider);
+    const models = Object.values(modelCounts).reduce((sum, count) => sum + count, 0);
+    const storedType = (await runtime.listCredentials()).find((credential) => credential.providerId === provider)?.type;
+    return NextResponse.json({ provider, displayName, configured: status.configured && !runtime.isUsingOAuth(provider), source: status.source, models, modelCounts, storedType, ...llama });
+  } finally {
+    await runtime.dispose();
+  }
 }
 
 // POST /api/auth/api-key/[provider] — llama.cpp also accepts a keyless server URL.

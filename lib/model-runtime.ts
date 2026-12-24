@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { nativeMcpExtensions, nativeProjectTrusted, publishMcpLoad } from "./native-mcp-runtime";
 import { llamaExtension } from "./llama-runtime";
 import { workspaceToolExtension } from "./workspace-tool-extension";
-import { assertSdkChatConfiguration, readModelConfigUnlocked, withModelConfigLock } from "./model-config-store";
-import { installPivotTypedModels, loadPivotTypedModels, pivotTypedModelsExtension } from "./typed-model-runtime";
+import { ensureModelMigration } from "./model-config-store";
 
 export const LEGACY_AZURE_PROVIDER = "azure-openai-responses";
 
@@ -32,21 +31,19 @@ export async function enableLegacyAzure(runtime: ModelRuntime, requested = false
 export async function createPivotModelRuntime(
   options: Parameters<typeof ModelRuntime.create>[0] = {}, legacyAzure = false,
 ) {
-  if (options.modelsPath === null) {
-    const runtime = await ModelRuntime.create(options);
-    await enableLegacyAzure(runtime, legacyAzure);
-    return runtime;
+  options.signal?.throwIfAborted();
+  if (options.modelsPath !== null) {
+    await ensureModelMigration(options.modelsPath ?? join(getAgentDir(), "models.json"));
   }
-  const path = options.modelsPath ?? join(getAgentDir(), "models.json");
-  return withModelConfigLock(path, async () => {
-    options.signal?.throwIfAborted();
-    await assertSdkChatConfiguration(path);
-    const config = await readModelConfigUnlocked(path);
-    const runtime = await ModelRuntime.create(options);
+  options.signal?.throwIfAborted();
+  const runtime = await ModelRuntime.create(options);
+  try {
     await enableLegacyAzure(runtime, legacyAzure);
-    await installPivotTypedModels(runtime, config);
     return runtime;
-  });
+  } catch (error) {
+    await runtime.dispose();
+    throw error;
+  }
 }
 
 // ============================================================================
@@ -75,26 +72,29 @@ export async function createPivotAgentSessionServices(
   options: Parameters<typeof createAgentSessionServices>[0], legacyAzure = false,
 ) {
   const { agentDir, settingsManager, modelRuntime } = await createPivotBaseModelServices(options, legacyAzure);
-  const services = await createAgentSessionServices({ ...options, agentDir, settingsManager, modelRuntime,
-    resourceLoaderOptions: { ...options.resourceLoaderOptions,
-      extensionFactories: [...nativeMcpExtensions(), workspaceToolExtension(), llamaExtension(modelRuntime, agentDir),
-        pivotTypedModelsExtension(modelRuntime, join(agentDir, "models.json")),
-        { name: "pivot-resource-diagnostics", factory: (pi) => {
-          // Also cover reloads initiated by an extension rather than the wrapper.
-          pi.on("session_start", () => {
-            publishMcpLoad(options.cwd, agentDir, services.resourceLoader.getExtensions(), true);
-          });
-        } },
-        ...(options.resourceLoaderOptions?.extensionFactories ?? [])],
-    },
-    resourceLoaderReloadOptions: { ...options.resourceLoaderReloadOptions,
-      resolveProjectTrust: options.resourceLoaderReloadOptions?.resolveProjectTrust ?? (async () =>
-        nativeProjectTrusted(options.cwd, agentDir, settingsManager)),
-    },
-  });
-  await loadPivotTypedModels(modelRuntime, join(agentDir, "models.json"));
-  publishMcpLoad(options.cwd, agentDir, services.resourceLoader.getExtensions(), true);
-  return services;
+  try {
+    const services = await createAgentSessionServices({ ...options, agentDir, settingsManager, modelRuntime,
+      resourceLoaderOptions: { ...options.resourceLoaderOptions,
+        extensionFactories: [...nativeMcpExtensions(), workspaceToolExtension(), llamaExtension(modelRuntime, agentDir),
+          { name: "pivot-resource-diagnostics", factory: (pi) => {
+            // Also cover reloads initiated by an extension rather than the wrapper.
+            pi.on("session_start", () => {
+              publishMcpLoad(options.cwd, agentDir, services.resourceLoader.getExtensions(), true);
+            });
+          } },
+          ...(options.resourceLoaderOptions?.extensionFactories ?? [])],
+      },
+      resourceLoaderReloadOptions: { ...options.resourceLoaderReloadOptions,
+        resolveProjectTrust: options.resourceLoaderReloadOptions?.resolveProjectTrust ?? (async () =>
+          nativeProjectTrusted(options.cwd, agentDir, settingsManager)),
+      },
+    });
+    publishMcpLoad(options.cwd, agentDir, services.resourceLoader.getExtensions(), true);
+    return services;
+  } catch (error) {
+    if (!options.modelRuntime) await modelRuntime.dispose();
+    throw error;
+  }
 }
 
 /** Providers that offer OAuth login (`p.auth.oauth` present). */

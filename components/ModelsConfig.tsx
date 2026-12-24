@@ -682,7 +682,6 @@ function ModelDetail({
       <Field label={t("models.modelType")}>
         <Select value={modelType} onChange={(value) => changeType(value as CatalogModelType)} options={["chat", "classifier", "image"]} required />
       </Field>
-      {modelType !== "chat" && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("models.typedConfigNotice")}</div>}
       {modelType === "image" && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("models.imageTestUnsupported")}</div>}
       {modelType === "classifier" && <Field label={t("models.classifierInput")}>
         <textarea value={classifierInput} onChange={(event) => setClassifierInput(event.target.value)}
@@ -738,7 +737,7 @@ function ModelDetail({
       )}
 
       {modelType !== "image" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <Field label="Context window (tokens)">
+        <Field label={modelType === "classifier" ? "Context window (tokens) *" : "Context window (tokens)"}>
           <NumInput value={model.contextWindow !== undefined ? String(model.contextWindow) : ""}
             onChange={(v) => set("contextWindow", v ? parseInt(v) : undefined)} placeholder="128000" />
         </Field>
@@ -1452,6 +1451,7 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [mobileDetail, setMobileDetail] = useState(false);
@@ -1493,14 +1493,19 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
 
   useEffect(() => {
     fetch("/api/models-config")
-      .then((r) => { if (!r.ok) throw new Error("Unable to read model configuration"); return r.json(); })
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || t("models.configReadFailed"));
+        return data;
+      })
       .then((d: ModelsJson) => {
         const normalized = d.providers ? d : { ...d, providers: {} };
         setConfig(normalized);
+        setConfigLoaded(true);
         const keys = Object.keys(normalized.providers ?? {});
         if (keys.length > 0) setSelection({ type: "provider", name: keys[0] });
       })
-      .catch(() => setSaveError(t("models.configReadFailed")))
+      .catch((error) => setSaveError(error instanceof Error ? error.message : t("models.configReadFailed")))
       .finally(() => setLoading(false));
     loadOAuthProviders();
     loadApiKeyProviders();
@@ -1832,14 +1837,14 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
           <button onClick={onClose} style={{ padding: "6px 14px", background: "none", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text-muted)", cursor: "pointer", fontSize: 13 }}>
             {t("models.cancel")}
           </button>
-          <button onClick={handleSave} disabled={saving || savedOk} style={{
+          <button onClick={handleSave} disabled={!configLoaded || saving || savedOk} style={{
             position: "relative",
             padding: "6px 16px",
             minWidth: 92,
             background: savedOk ? "#16a34a" : saving ? "var(--bg-panel)" : "var(--accent)",
             border: "none", borderRadius: 6,
             color: savedOk ? "#fff" : saving ? "var(--text-muted)" : "#fff",
-            cursor: (saving || savedOk) ? "default" : "pointer", fontSize: 13, fontWeight: 600,
+            cursor: (!configLoaded || saving || savedOk) ? "default" : "pointer", fontSize: 13, fontWeight: 600,
             display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
             transition: "background-color 0.2s ease, color 0.2s ease",
             animation: savedOk ? "saved-pop 0.45s ease" : undefined,

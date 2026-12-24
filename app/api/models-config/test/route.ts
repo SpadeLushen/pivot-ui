@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 const TEST_TIMEOUT_MS = 20_000;
 
 export async function POST(req: Request) {
+  let runtime: Awaited<ReturnType<typeof createPivotModelRuntime>> | undefined;
   let tempDir: string | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const controller = new AbortController();
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
     }
     const cwd = resolve(typeof body.cwd === "string" ? body.cwd : process.cwd());
     if (fromCatalog && !(await stat(cwd)).isDirectory()) return failed("Invalid workspace directory", "input", 400);
-    const runtime = fromCatalog
+    runtime = fromCatalog
       ? (await createPivotAgentSessionServices({ cwd, modelRuntimeSignal: signal })).modelRuntime
       : await createPivotModelRuntime({ modelsPath, signal }, providerName === LEGACY_AZURE_PROVIDER);
     if (runtime.getError()) return failed("Model configuration is invalid or unsupported", "configuration");
@@ -70,13 +71,6 @@ export async function POST(req: Request) {
     }
     const model = runtime.getModelOfType("chat", providerName, modelId);
     if (!model) return failed("Chat model not found", "unavailable");
-    // models.json accepts arbitrary API strings. A known non-chat API must
-    // not become a chat operation just because the draft omitted its type.
-    const sameApi = runtime.getAllModels().filter((entry) => entry.api === model.api);
-    if (!fromCatalog && sameApi.some((entry) => entry.type === "classifier" || entry.type === "image")
-      && !sameApi.some((entry) => entry.id !== modelId && (entry.type ?? "chat") === "chat")) {
-      return failed("API belongs to a non-chat model; provide the correct model type", "type", 400);
-    }
     const message = await runtime.completeSimple(model, {
       messages: [{ role: "user", content: "Reply with OK only.", timestamp: Date.now() }],
     }, { ...options, maxTokens: 16, cacheRetention: "none" });
@@ -90,6 +84,7 @@ export async function POST(req: Request) {
     return failed(signal.aborted ? (req.signal.aborted ? "Request cancelled" : "Test timed out") : "Model request or configuration failed", signal.aborted ? "aborted" : "request", 500);
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
+    await runtime?.dispose();
     if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
 }

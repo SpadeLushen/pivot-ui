@@ -598,7 +598,7 @@ const en: Record<string, string> = {
   "models.catalogRefreshed": "OpenRouter catalog refreshed.",
   "models.openRouterCatalogBoundary": "Chat models only. Unsupported or rejected catalog queries may use the full list; listing a model does not verify access.",
   "models.modelType": "Model type",
-  "models.typedConfigNotice": "Save loads non-chat models through typed SDK registration. Definitions are stored in pivot-models.json beside models.json; the chat picker remains chat-only. Select a supported API and set a model or Provider Base URL.",
+
   "models.apiKeyConfigHelp": "Use $NAME or ${NAME} for an environment variable, !command for command output, or a literal key. Values are resolved only when requested.",
   "models.modelBaseUrl": "Model Base URL override (inherits Provider)",
   "models.imageOutputRate": "Image output",

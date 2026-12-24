@@ -9,7 +9,6 @@ import { readBuiltinSettings } from "../builtin-extension-settings";
 import { nativeMcpExtensions } from "../native-mcp-runtime";
 import { llamaExtension } from "../llama-runtime";
 import { createPivotModelRuntime } from "../model-runtime";
-import { pivotTypedModelsExtension, loadPivotTypedModels } from "../typed-model-runtime";
 import { workspaceToolExtension } from "../workspace-tool-extension";
 import type { AgentSessionLike } from "../pi-types";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -37,6 +36,16 @@ export async function childServices(cwd:string,profile:Profile) {
   const trusted = profile.settingsManager.isProjectTrusted();
   const modelsPath = join(dir, "models.json");
   const runtime=await createPivotModelRuntime({authPath:join(dir,"auth.json"),modelsPath});
+  try {
+    return await configureChildServices(cwd, profile, runtime, dir, trusted, modelsPath);
+  } catch (error) {
+    await runtime.dispose();
+    throw error;
+  }
+}
+
+async function configureChildServices(cwd: string, profile: Profile, runtime: Awaited<ReturnType<typeof createPivotModelRuntime>>,
+  dir: string, trusted: boolean, modelsPath: string) {
   const { customChat } = await configuredModelRefs(modelsPath);
   // The SDK looks up the selected model again after extension registration.
   // Apply role defaults on each lookup, only on this child’s private runtime.
@@ -59,14 +68,13 @@ export async function childServices(cwd:string,profile:Profile) {
   } };
   const services=await createAgentSessionServices({cwd,agentDir:dir,modelRuntime:runtime,
     settingsManager:SettingsManager.inMemory({}, {projectTrusted:trusted}),
-    resourceLoaderOptions:{noExtensions:true,additionalExtensionPaths:paths,extensionFactories:[...nativeMcpExtensions(),workspaceToolExtension(),llamaExtension(runtime,dir),pivotTypedModelsExtension(runtime,join(dir,"models.json")),guard],
+    resourceLoaderOptions:{noExtensions:true,additionalExtensionPaths:paths,extensionFactories:[...nativeMcpExtensions(),workspaceToolExtension(),llamaExtension(runtime,dir),guard],
       // Only load skills resolved with workspace settings above. Default discovery
       // against the empty loader settings would ignore project and user exclusions.
       noSkills: true, additionalSkillPaths: profile.skillPaths,
       noPromptTemplates:true,noThemes:true,noContextFiles:!trusted,
       appendSystemPromptOverride:base=>[...base,profile.role.appendSystemPrompt,"Use subagent_inbox for the verbatim instructions your parent sent."]}});
   services.settingsManager = profile.settingsManager;
-  await loadPivotTypedModels(runtime,join(dir,"models.json"));
   const loaded=services.resourceLoader.getExtensions();
   if(loaded.errors.length || services.diagnostics.some(d=>d.type==="error"))throw Error("Child extension startup failed: "+(loaded.errors[0]?.error??services.diagnostics[0]?.message));
   for(const p of profile.required){

@@ -3,6 +3,7 @@ import { buildSessionProjection, calculateContextTokens, estimateTokens, getAgen
 import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
 import { readFile } from "node:fs/promises";
+import { nativeDocument } from "./model-config-store";
 import { join } from "node:path";
 import type { AgentSessionLike, ContextUsage } from "./pi-types";
 import { branchModelSelection } from "./session-models";
@@ -65,12 +66,13 @@ function projectedTokens(projection: ReturnType<typeof buildSessionProjection>,
 async function modelContextWindow(provider: string, modelId: string): Promise<number | null> {
   // Read metadata only; never resolve configured credential commands.
   try {
-    const config = JSON.parse(await readFile(join(getAgentDir(), "models.json"), "utf8"));
+    const config = nativeDocument(await readFile(join(getAgentDir(), "models.json"), "utf8"));
     const savedProvider = config.providers?.[provider];
-    const saved = savedProvider?.models?.find((model: { id: string; type?: string }) =>
+    const saved = savedProvider?.models?.find(model =>
       model.id === modelId && (!model.type || model.type === "chat"));
     const override = savedProvider?.modelOverrides?.[modelId];
-    const window = knownModelLimit(override?.contextWindow ?? saved?.contextWindow);
+    const window = knownModelLimit(override && typeof override === "object" && "contextWindow" in override
+      ? override.contextWindow : saved?.contextWindow);
     if (window) return window;
   } catch { /* A missing catalog must not make recorded statistics unavailable. */ }
   const builtin = getBuiltinProviders().find(id => id === provider);

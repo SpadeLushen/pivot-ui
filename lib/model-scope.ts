@@ -1,19 +1,28 @@
 import { resolveModelScopeWithDiagnostics, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { trackModelCatalogRefresh, type ModelScopeDiagnosticDto } from "./models-cache";
-
 import { piSdkModule } from "./pi-sdk-module";
 
 type ModelResolver = {
   resolveModelScopeFromModels(patterns: string[], models: ReturnType<ModelRuntime["getAvailableSnapshot"]>):
     Awaited<ReturnType<typeof resolveModelScopeWithDiagnostics>>;
-  findInitialModel(options: { modelRuntime: ModelRuntime; scopedModels: []; isContinuing: false }):
-    Promise<{ model?: { provider: string; id: string } }>;
+  defaultModelPerProvider: Record<string, string>;
+  findProviderDefault(runtime: ModelRuntime, provider: string, models: ReturnType<ModelRuntime["getAvailableSnapshot"]>):
+    ReturnType<ModelRuntime["getModel"]>;
 };
 
-/** Same provider defaults as session creation, from the local SDK catalog (no network or AgentSession). */
-export async function sdkInitialModel(modelRuntime: ModelRuntime) {
+/** Display only. findInitialModel may now refresh authenticated providers over the network. */
+export function localModelCandidate(runtime: ModelRuntime, recommendation: (provider: string) => string | undefined) {
   const resolver = piSdkModule<ModelResolver>("core/model-resolver.js");
-  return (await resolver.findInitialModel({ modelRuntime, scopedModels: [], isContinuing: false })).model;
+  const snapshot = runtime.getAvailableSnapshot();
+  const grouped = Map.groupBy(snapshot, model => model.provider);
+  for (const provider of new Set([...Object.keys(resolver.defaultModelPerProvider), ...grouped.keys()])) {
+    const models = grouped.get(provider);
+    if (!models) continue;
+    const id = recommendation(provider);
+    const selected = models.find(model => model.id === id) ?? resolver.findProviderDefault(runtime, provider, models);
+    if (selected) return selected;
+  }
+  return snapshot[0];
 }
 
 /** Resolve only during a cached load. Auth availability refresh is cancellable and bounded. */

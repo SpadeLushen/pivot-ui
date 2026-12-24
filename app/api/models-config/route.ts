@@ -12,7 +12,9 @@ const modelsPath = () => join(getAgentDir(), "models.json");
 
 export async function GET() {
   try { return NextResponse.json(await readModelConfiguration(modelsPath())); }
-  catch { return NextResponse.json({ error: "Unable to read model configuration" }, { status: 500 }); }
+  catch (error) {
+    return NextResponse.json({ error: error instanceof ModelConfigurationError ? error.message : "Unable to read model configuration" }, { status: 500 });
+  }
 }
 
 export async function PUT(req: Request) {

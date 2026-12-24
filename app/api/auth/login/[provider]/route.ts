@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { CredentialSynchronizationError, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { getOAuthProviders } from "@/lib/model-runtime";
+import { CredentialSynchronizationError, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createPivotModelRuntime, getOAuthProviders } from "@/lib/model-runtime";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { refreshModelCatalog } from "@/lib/model-catalog-refresh";
 import { getAuthStore } from "@/lib/auth-store";
@@ -87,6 +87,8 @@ export async function GET(
     async start(controller) {
       const release = beginProviderLogin(provider, abort);
       if (!release) { send(controller, { type: "error", message: "auth.loginBusy" }); close(controller); req.signal.removeEventListener("abort", onAbort); return; }
+      let runtime: ModelRuntime | undefined;
+      let catalogWork: Promise<unknown> | undefined;
       let expired = false;
       const timeout = setTimeout(() => { expired = true; send(controller, { type: "error", message: "auth.loginExpired" }); abort.abort(); }, 5 * 60_000);
       timeout.unref();
@@ -158,7 +160,7 @@ export async function GET(
         if (previous?.type === "api_key" && new URL(req.url).searchParams.get("replace") !== "api_key") throw new Error("auth.replaceApiKey");
         const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
         const expected = fingerprint(previous);
-        const runtime = await ModelRuntime.create({ signal: abort.signal, credentials: {
+        runtime = await createPivotModelRuntime({ signal: abort.signal, credentials: {
           read: store.read.bind(store), list: store.list.bind(store), delete: store.delete.bind(store),
           modify: (id, update, options) => store.modify(id, async current => {
             abort.signal.throwIfAborted();
@@ -237,6 +239,7 @@ export async function GET(
         invalidateModelsCache();
         try {
           const refreshed = await refreshModelCatalog(provider, { runtime, force: true,
+            onBorrow: work => { catalogWork = work; },
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) });
           if (!refreshed.ok) send(controller, { type: "info", message: "auth.savedReloadFailed" });
         } catch { send(controller, { type: "info", message: "auth.savedReloadFailed" }); }
@@ -255,6 +258,9 @@ export async function GET(
         abort.signal.removeEventListener("abort", cleanup);
         req.signal.removeEventListener("abort", onAbort);
         release(); close(controller);
+        // Another waiter may still be using the login runtime after disconnect.
+        await catalogWork?.catch(() => undefined);
+        await runtime?.dispose();
       }
     },
     cancel() {

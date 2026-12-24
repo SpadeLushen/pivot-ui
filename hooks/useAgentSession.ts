@@ -438,6 +438,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const contextRequestRevisionRef = useRef(0);
   const [modelCatalogRevision, setModelCatalogRevision] = useState(0);
   const [newSessionModel, setNewSessionModel] = useState<SelectedModel | null>(null);
+  const resolvedDefaultRef = useRef<SelectedModel | null>(null);
+  const startupThinkingRef = useRef<(SelectedModel & { level: ThinkingLevelOption }) | undefined>(undefined);
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>("auto");
   const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>(null);
@@ -798,7 +800,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const reusable = await reusableNewSession(epoch);
       if (inputEpochRef.current !== epoch || (sessionIdRef.current && sessionIdRef.current !== previousId)) return null;
       if (reusable) return reusable;
-      const selectedModel = newSessionModel ?? newSessionDefaultModel;
+      const selectedModel = newSessionModel ?? resolvedDefaultRef.current;
       if (selectedModel) setPendingModel(selectedModel);
       const res = await fetch("/api/agent/new", {
         method: "POST",
@@ -807,7 +809,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           cwd: newSessionCwd,
           type: "ensure_session",
           ...(selectedModel ? { provider: selectedModel.provider, modelId: selectedModel.modelId } : {}),
-          thinkingLevel,
+          thinkingLevel: thinkingLevelUserSelectedRef.current ? thinkingLevel : undefined,
         }),
       });
       if (!res.ok) {
@@ -815,11 +817,32 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (MissingWorkingDirectoryError.matches(body)) throw new MissingWorkingDirectoryError(body.error);
         throw new Error(body?.error ?? `HTTP ${res.status}`);
       }
-      const result = await res.json() as { sessionId: string; workspace: { projectRoot: string; worktreeBranch?: string } };
+      const result = await res.json() as {
+        sessionId: string; workspace: { projectRoot: string; worktreeBranch?: string };
+        selectedModel: SelectedModel | null; thinkingLevel: string; thinkingLevels?: string[]; catalogChanged?: boolean;
+      };
       const realId = result.sessionId;
       if (inputEpochRef.current !== epoch) return null;
       newSessionWorkspace.current = result.workspace;
       sessionIdRef.current = realId;
+      const actual = result.selectedModel;
+      const level = normalizeThinkingLevel(result.thinkingLevel);
+      // The first prompt may already be awaiting this promise, before React renders the selection.
+      startupThinkingRef.current = actual ? { ...actual, level } : undefined;
+      if (!newSessionModel) setNewSessionDefaultModel(actual);
+      setPendingModel(actual);
+      if (!modelSelectionPendingRef.current) {
+        setThinkingLevel(level);
+        autoThinkingModelRef.current = level === "auto" ? actual : null;
+      }
+      if (actual && result.thinkingLevels) {
+        const levels = result.thinkingLevels;
+        const key = `${actual.provider}:${actual.modelId}`;
+        setCatalog(previous => previous && ({
+          ...previous, thinkingLevels: { ...previous.thinkingLevels, [key]: levels },
+        }));
+      }
+      if (result.catalogChanged) void invalidateChatModels(modelCwd, true);
       return realId;
     })();
 
@@ -829,7 +852,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       ensuringNewSessionRef.current = null;
     }
-  }, [isNew, newSessionCwd, newSessionModel, newSessionDefaultModel, thinkingLevel, reusableNewSession]);
+  }, [isNew, newSessionCwd, newSessionModel, modelCwd, thinkingLevel, reusableNewSession]);
 
   const sessionForSelection = useCallback(async () => {
     if (!isNew) return sessionIdRef.current;
@@ -1588,21 +1611,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!sid) throw new Error("No session available for this input");
       await ensurePackSkillsReloaded();
       if (!ownsRequest() || sessionIdRef.current !== sid) return false;
-      if (isNew && newSessionModel) {
-        setPendingModel(newSessionModel);
-        if (existingSid) {
-          await sendAgentCommand(sid, {
-            type: "set_model", provider: newSessionModel.provider, modelId: newSessionModel.modelId, thinkingLevel,
-          });
-        }
-      }
       await ensureEventsConnected(sid);
       if (!ownsRequest() || sessionIdRef.current !== sid) return false;
       const expectedExtensionCommand = isSubagent && !attachments?.length
         ? findExpectedExtensionCommand(trimmedMessage, slashCommandsRef.current)
         : undefined;
       const receipt = readInputReceipt(await sendAgentCommand(sid, {
-        type: "prompt", requestId, message: fullMessage, thinkingSelection,
+        type: "prompt", requestId, message: fullMessage,
+        thinkingSelection: isNew ? startupThinkingRef.current : thinkingSelection,
         ...(piImages.length ? { images: piImages } : {}),
         ...(isSubagent && attachments?.length ? { literalInput: true } : {}),
         ...(expectedExtensionCommand ? { expectedExtensionCommand } : {}),
@@ -1646,7 +1662,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setInputSending(false);
       }
     }
-  }, [beginNested, displayModel, thinkingLevel, isNew, isSubagent, newSessionModel, ensureNewSession, ensureEventsConnected, notifyUserMessageSent,
+  }, [beginNested, displayModel, thinkingLevel, isNew, isSubagent, ensureNewSession, ensureEventsConnected, notifyUserMessageSent,
     reconcileAgentState, waitForPromptSettlement, addNotice, dismissErrorNotices, reportInputRejection,
     ensurePackSkillsReloaded, prepareAttachments, t]);
 
@@ -1749,6 +1765,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // An explicit choice wins even if the extension catalog is still loading.
         initialModelSelectionRef.current = true;
         setModelDefaultsPending(false);
+        startupThinkingRef.current = { provider, modelId, level: nextLevel };
         setNewSessionModel({ provider, modelId });
         setPendingModel({ provider, modelId });
         try {
@@ -1805,7 +1822,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const defaultModel = d.defaultModel
           ? d.modelList.find((m) => m.id === d.defaultModel?.modelId && m.provider === d.defaultModel?.provider)
           : undefined;
-        setNewSessionDefaultModel(defaultModel ? { provider: defaultModel.provider, modelId: defaultModel.id } : null);
+        const candidate = defaultModel ? { provider: defaultModel.provider, modelId: defaultModel.id } : null;
+        resolvedDefaultRef.current = d.defaultModelResolved ? candidate : null;
+        if (!sessionIdRef.current) setNewSessionDefaultModel(candidate);
         if (initializing && !thinkingLevelUserSelectedRef.current) {
           const saved = (shared ?? preferencesRef.current)["model-thinking-levels"];
           const remembered = defaultModel && Object.hasOwn(saved, defaultModel.id) ? saved[defaultModel.id] : undefined;
@@ -2095,7 +2114,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const result = await sendAgentCommand<{ level: string }>(sid, { type: "set_thinking_level", level, persist: !isNew && level !== "auto", returnEffective: true });
         if (level !== "auto") selectedLevel = normalizeThinkingLevel(result.level);
       }
-      autoThinkingModelRef.current = selectedLevel === "auto" ? displayModel : null;
+      if (isNew && startupThinkingRef.current) startupThinkingRef.current.level = selectedLevel;
+      const selected = isNew ? startupThinkingRef.current ?? displayModel : displayModel;
+      autoThinkingModelRef.current = selectedLevel === "auto" ? selected : null;
       setThinkingLevel(selectedLevel);
     } catch (e) {
       console.error("Failed to set thinking level:", e);

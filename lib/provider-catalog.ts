@@ -54,6 +54,7 @@ export function normalizeProviderCatalog(body: unknown): ProviderCatalogModel[] 
 
 export function withModelType<T extends SavedModel>(model: T, type: keyof typeof MODEL_APIS): T {
   return { ...model, type, api: type === "chat" ? undefined : MODEL_APIS[type][0],
+    ...(type === "classifier" && model.contextWindow === undefined ? { contextWindow: 128000 } : {}),
     ...(type === "image" && !model.output?.includes("image") ? { output: ["image"] } : {}) };
 }
 

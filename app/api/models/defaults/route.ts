@@ -13,25 +13,29 @@ export async function PATCH(req: Request) {
     }
     const options = { cwd: body.cwd, agentDir: getAgentDir() };
     const { settingsManager, modelRuntime } = await createPivotBaseModelServices(options, body.provider === LEGACY_AZURE_PROVIDER);
-    if (body.provider !== undefined || body.modelId !== undefined) {
-      // Only extension-defined choices require the full resource loader.
-      if (body.provider && body.modelId && !modelRuntime.getModel(body.provider, body.modelId)) {
-        await createPivotAgentSessionServices({ ...options, settingsManager, modelRuntime });
+    try {
+      if (body.provider !== undefined || body.modelId !== undefined) {
+        // Only extension-defined choices require the full resource loader.
+        if (body.provider && body.modelId && !modelRuntime.getModel(body.provider, body.modelId)) {
+          await createPivotAgentSessionServices({ ...options, settingsManager, modelRuntime });
+        }
+        if (!body.provider || !body.modelId || !modelRuntime.getModel(body.provider, body.modelId)) {
+          return Response.json({ error: "Invalid model" }, { status: 400 });
+        }
+        settingsManager.setDefaultModelAndProvider(body.provider, body.modelId);
+      } else if (body.thinkingLevel && THINKING_LEVELS.has(body.thinkingLevel)) {
+        settingsManager.setDefaultThinkingLevel(body.thinkingLevel as Parameters<typeof settingsManager.setDefaultThinkingLevel>[0]);
+      } else {
+        return Response.json({ error: "Invalid thinking level" }, { status: 400 });
       }
-      if (!body.provider || !body.modelId || !modelRuntime.getModel(body.provider, body.modelId)) {
-        return Response.json({ error: "Invalid model" }, { status: 400 });
-      }
-      settingsManager.setDefaultModelAndProvider(body.provider, body.modelId);
-    } else if (body.thinkingLevel && THINKING_LEVELS.has(body.thinkingLevel)) {
-      settingsManager.setDefaultThinkingLevel(body.thinkingLevel as Parameters<typeof settingsManager.setDefaultThinkingLevel>[0]);
-    } else {
-      return Response.json({ error: "Invalid thinking level" }, { status: 400 });
+      await settingsManager.flush();
+      const errors = settingsManager.drainErrors();
+      if (errors.length) throw errors[0];
+      invalidateModelsCache({ catalogChanged: false });
+      return Response.json({ success: true });
+    } finally {
+      await modelRuntime.dispose();
     }
-    await settingsManager.flush();
-    const errors = settingsManager.drainErrors();
-    if (errors.length) throw errors[0];
-    invalidateModelsCache({ catalogChanged: false });
-    return Response.json({ success: true });
   } catch (error) {
     return Response.json({ error: String(error) }, { status: 500 });
   }

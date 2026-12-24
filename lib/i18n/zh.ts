@@ -600,7 +600,7 @@ const zh: Record<string, string> = {
   "models.catalogRefreshed": "OpenRouter 目录已刷新。",
   "models.openRouterCatalogBoundary": "仅筛选聊天模型。不支持或拒绝目录查询时可能回退到完整列表；列出模型不代表已验证调用权限。",
   "models.modelType": "模型类型",
-  "models.typedConfigNotice": "保存后通过 SDK typed 注册加载非 chat 模型。定义存放于 models.json 同目录的 pivot-models.json；聊天选择器仍只显示 chat。请选择受支持的 API，并设置模型或提供商的 Base URL。",
+
   "models.apiKeyConfigHelp": "环境变量使用 $NAME 或 ${NAME}，命令输出使用 !command，也可填写实际密钥。值仅在请求时解析。",
   "models.modelBaseUrl": "模型 Base URL 覆盖（默认继承提供商）",
   "models.imageOutputRate": "图像输出",

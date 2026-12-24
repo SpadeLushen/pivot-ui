@@ -1,9 +1,9 @@
 // Pure helpers for the chat input's @ file autocomplete. Mirrors the pi TUI's
 // behavior: @ triggers at line start or after whitespace, entries are ranked
-// with the TUI's scoreEntry ladder, and completions insert "@relative/path ".
+// with the TUI's scoreEntry ladder, and completions insert the literal path.
 
 export interface AtQueryMatch {
-  /** Index of the "@" character in the text */
+  /** Start of the replacement range, including any trigger */
   start: number;
   /** Text typed after the "@" (quotes stripped); may be empty */
   query: string;
@@ -90,7 +90,7 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * fuzzy queries like "chinp" still find components/ChatInput.tsx.
  *
  * Queries containing "/" are ranked against the full relative path instead of
- * the basename — this is what makes drill-down work: after inserting "@src/",
+ * the basename — this is what makes drill-down work: after inserting "src/",
  * the query "src/" prefix-matches every entry inside src/ (and excludes the
  * src directory itself, since "src" does not start with "src/").
  */
@@ -144,33 +144,39 @@ export interface AtInsertion {
   cursorOffset: number;
 }
 
-/**
- * Replacement for the @token when a suggestion is confirmed. Mirrors the
- * TUI's buildCompletionValue/applyCompletion:
- * - Files close the token: "@path " (quoted when the path contains spaces),
- *   caret after the trailing space.
- * - Directories keep the menu open for drill-down: "@dir/" with no trailing
- *   space. Quoted directories are inserted CLOSED (@"my dir/") with the caret
- *   placed before the closing quote, so both further typing and manual
- *   completion keep the token well-formed.
- */
+/** Keep the closing quote after the caret while drilling into a directory. */
 export function buildAtInsertText(entryPath: string, isDir: boolean, forceQuotes = false): AtInsertion {
-  const p = isDir ? `${entryPath}/` : entryPath;
-  const needsQuotes = forceQuotes || p.includes(" ");
-  if (isDir) {
-    const text = needsQuotes ? `@"${p}"` : `@${p}`;
-    return { text, cursorOffset: needsQuotes ? text.length - 1 : text.length };
-  }
-  const text = needsQuotes ? `@"${p}" ` : `@${p} `;
-  return { text, cursorOffset: text.length };
+  const path = (entryPath.startsWith("!") ? "./" : "") + entryPath + (isDir ? "/" : "");
+  const quoted = forceQuotes || /\s/.test(path) || /^\/[^/]+$/.test(path);
+  const text = (quoted ? `"${path}"` : path) + (isDir ? "" : " ");
+  return { text, cursorOffset: text.length - Number(isDir && quoted) };
 }
 
-/**
- * Closed @mention for one-shot inserts (e.g. the file explorer's @ button).
- * Unlike buildAtInsertText there is no drill-down: directories are closed
- * too, with a trailing "/" and a trailing space.
- */
+/** The file tree inserts complete paths, including directories. */
 export function buildAtMentionText(entryPath: string, isDir: boolean): string {
-  const p = isDir ? `${entryPath}/` : entryPath;
-  return p.includes(" ") ? `@"${p}" ` : `@${p} `;
+  return buildAtInsertText(entryPath, isDir).text + (isDir ? " " : "");
+}
+
+export interface FileCompletion extends AtQueryMatch {
+  value: string;
+  cursor: number;
+  directory?: string;
+}
+
+/** Continue only while edits leave the inserted directory and surrounding text intact. */
+export function fileCompletionAt(value: string, cursor: number, previous: FileCompletion | null): FileCompletion | null {
+  if (previous?.directory) {
+    const { start, directory, quoted } = previous;
+    const inserted = buildAtInsertText(directory, true, quoted);
+    const prefix = previous.value.slice(0, start + inserted.cursorOffset);
+    if (cursor >= prefix.length && value.startsWith(prefix)
+      && value.slice(cursor) === previous.value.slice(previous.cursor)) {
+      const tail = value.slice(prefix.length, cursor);
+      if (!(quoted ? /["\n]/ : /["\s]/).test(tail)) {
+        return { start, quoted, directory, query: directory + "/" + tail, value, cursor };
+      }
+    }
+  }
+  const token = extractAtQuery(value.slice(0, cursor));
+  return token && { ...token, value, cursor };
 }

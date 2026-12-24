@@ -3,10 +3,10 @@ import { join, resolve } from "path";
 import { getAgentDir, type SettingsManager } from "@earendil-works/pi-coding-agent";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { cachedModels, loadModelsWithCache, modelCatalogGeneration, type ModelsData } from "@/lib/models-cache";
-import { resolveEnabledModels, sdkInitialModel } from "@/lib/model-scope";
-import { modelCatalogRefreshStatus } from "@/lib/model-catalog-refresh";
+import { resolveEnabledModels, localModelCandidate } from "@/lib/model-scope";
+import { freshRecommendation, modelCatalogRefreshStatus } from "@/lib/model-catalog-refresh";
 import { createPivotAgentSessionServices, createPivotBaseModelServices } from "@/lib/model-runtime";
-import { configuredModelRefs, modelIdentity, runtimeCatalog } from "@/lib/model-catalog";
+import { configuredModelRefs, runtimeCatalog } from "@/lib/model-catalog";
 import { roleModel } from "@/lib/subagents/role-model";
 import { ModelConfigurationError } from "@/lib/typed-model-config";
 import type { ModelPickerEntry } from "@/lib/session-models";
@@ -39,46 +39,53 @@ async function loadModels(cwd: string, preview = false): Promise<ModelsData> {
     ? await createPivotBaseModelServices({ cwd, agentDir })
     : await createPivotAgentSessionServices({ cwd, agentDir });
   const runtime = services.modelRuntime;
-  const { excluded, customChat } = await configuredModelRefs(join(agentDir, "models.json"));
-  const settings: SettingsManager = services.settingsManager;
-  const patterns = settings.getEnabledModels();
-  const scope = await resolveEnabledModels(runtime, patterns, preview);
-  const typedCatalog = preview ? [] : runtimeCatalog(runtime, excluded);
-  const visible = scope.models.filter((m) => !excluded.has(modelIdentity("chat", m.provider, m.id)));
-  modelList = visible.map((m) => ({
-    id: m.id,
-    name: m.name,
-    rank: m.rank,
-    label: m.label,
-    provider: m.provider,
-    virtual: m.api === VIRTUAL_CHAT_API,
-    contextWindow: knownModelLimit(m.contextWindow),
-    maxTokens: knownModelLimit(m.maxTokens),
-  })).sort(compareModelEntries);
-  for (const m of visible) {
-    const key = `${m.provider}:${m.id}`;
-    nameMap.set(key, m.name);
-    thinkingLevels[key] = getSupportedThinkingLevels(m);
-    const forRole = roleModel(m, customChat);
-    if (forRole !== m) subagentThinkingLevelOverrides[key] = getSupportedThinkingLevels(forRole);
-    if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
-  }
+  try {
+    const { customChat } = await configuredModelRefs(join(agentDir, "models.json"));
+    const settings: SettingsManager = services.settingsManager;
+    const patterns = settings.getEnabledModels();
+    const scope = await resolveEnabledModels(runtime, patterns, preview);
+    const typedCatalog = preview ? [] : runtimeCatalog(runtime);
+    const visible = scope.models;
+    modelList = visible.map((m) => ({
+      id: m.id,
+      name: m.name,
+      rank: m.rank,
+      label: m.label,
+      provider: m.provider,
+      virtual: m.api === VIRTUAL_CHAT_API,
+      contextWindow: knownModelLimit(m.contextWindow),
+      maxTokens: knownModelLimit(m.maxTokens),
+    })).sort(compareModelEntries);
+    for (const m of visible) {
+      const key = `${m.provider}:${m.id}`;
+      nameMap.set(key, m.name);
+      thinkingLevels[key] = getSupportedThinkingLevels(m);
+      const forRole = roleModel(m, customChat);
+      if (forRole !== m) subagentThinkingLevelOverrides[key] = getSupportedThinkingLevels(forRole);
+      if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
+    }
 
-  const provider = settings.getDefaultProvider();
-  const modelId = settings.getDefaultModel();
-  const defaultThinkingLevel = settings.getDefaultThinkingLevel() ?? null;
-  if (provider && modelId && visible.some((m) => m.provider === provider && m.id === modelId)) {
-    defaultModel = { provider, modelId };
-  } else if (!preview && visible.length) {
-    // Honour a valid enabledModels scope in SDK order; sorting the menu is presentation only.
-    const initial = scope.scoped ? visible[0] : await sdkInitialModel(runtime);
-    const selected = visible.find(m => m.provider === initial?.provider && m.id === initial.id) ?? visible[0];
-    defaultModel = { provider: selected.provider, modelId: selected.id };
-  }
+    const provider = settings.getDefaultProvider();
+    const modelId = settings.getDefaultModel();
+    const defaultThinkingLevel = settings.getDefaultThinkingLevel() ?? null;
+    let defaultModelResolved = false;
+    if (provider && modelId && visible.some((m) => m.provider === provider && m.id === modelId)) {
+      defaultModel = { provider, modelId };
+      defaultModelResolved = true;
+    } else if (!preview && visible.length) {
+      // Honour a valid enabledModels scope in SDK order; sorting the menu is presentation only.
+      defaultModelResolved = scope.scoped;
+      const initial = scope.scoped ? visible[0] : localModelCandidate(runtime, id => freshRecommendation(id, cwd));
+      const selected = visible.find(m => m.provider === initial?.provider && m.id === initial.id) ?? visible[0];
+      defaultModel = { provider: selected.provider, modelId: selected.id };
+    }
 
-  const llamaConfigured = !!runtime.getRegisteredNativeProvider("llama.cpp") && runtime.hasConfiguredAuth("llama.cpp");
-  return { typedCatalog, llamaConfigured, modelScopeDiagnostics: scope.diagnostics, catalogUnavailable: !!runtime.getError(),
-    ...(runtime.getError() ? { catalogError: "models.configurationInvalid" } : {}), models: Object.fromEntries(nameMap), modelList, defaultModel, defaultThinkingLevel, thinkingLevels, thinkingLevelMaps, subagentThinkingLevelOverrides };
+    const llamaConfigured = !!runtime.getRegisteredNativeProvider("llama.cpp") && runtime.hasConfiguredAuth("llama.cpp");
+    return { typedCatalog, llamaConfigured, modelScopeDiagnostics: scope.diagnostics, catalogUnavailable: !!runtime.getError(),
+      ...(runtime.getError() ? { catalogError: "models.configurationInvalid" } : {}), models: Object.fromEntries(nameMap), modelList, defaultModel, defaultModelResolved, defaultThinkingLevel, thinkingLevels, thinkingLevelMaps, subagentThinkingLevelOverrides };
+  } finally {
+    await runtime.dispose();
+  }
 }
 
 const EMPTY_MODELS: ModelsData = {

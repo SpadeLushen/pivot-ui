@@ -39,8 +39,8 @@ import { reconcileWorkspacePackMcp } from "./workspace-pack-mcp-sync";
 import { createPivotAgentSessionServices, enableLegacyAzure, LEGACY_AZURE_PROVIDER } from "./model-runtime";
 import { nativeProjectTrusted, publishMcpLoad } from "./native-mcp-runtime";
 import { dirname, join } from "node:path";
-import { clearPivotTypedModels, reloadSessionTypedModels } from "./typed-model-runtime";
-import { assertSdkChatConfiguration, withModelConfigLock } from "./model-config-store";
+import { resolveEnabledModels } from "./model-scope";
+import { ensureModelMigration } from "./model-config-store";
 import { isThinkingLevelOption } from "./thinking-levels";
 import { readUnreadSnapshot, setUnreadSession, type UnreadStatus } from "./session-unread";
 
@@ -371,17 +371,12 @@ export class AgentSessionWrapper {
       if (cwd && typeof settings.setProjectTrusted === "function" && typeof settings.getDefaultProjectTrust === "function") {
         settings.setProjectTrusted(nativeProjectTrusted(cwd, getAgentDir(), settings));
       }
-      const modelsPath = join(getAgentDir(), "models.json");
-      await withModelConfigLock(modelsPath, async () => {
-        await assertSdkChatConfiguration(modelsPath);
-        clearPivotTypedModels(this.inner.modelRuntime);
-        await this.inner.modelRuntime.refresh({ allowNetwork: false });
-      });
+      await ensureModelMigration(join(getAgentDir(), "models.json"));
+      await this.inner.modelRuntime.refresh({ allowNetwork: false });
       assertIdle();
       let sdkRestartedExtensions = false;
       await this.inner.reload({ beforeSessionStart: async () => {
         sdkRestartedExtensions = true;
-        await reloadSessionTypedModels(this.inner.modelRuntime, modelsPath);
       } });
       // A bound SDK runner already applied our bindings and emitted start/discover.
       // The hook also runs when the original bind reached the SDK but later failed.
@@ -1201,8 +1196,9 @@ export class AgentSessionWrapper {
     } catch { console.warn("[pivot-ui] Extension shutdown failed"); }
     try { this.inner.dispose(); }
     catch { console.warn("[pivot-ui] Session disposal failed"); }
-    this.releaseHttpTransport?.();
-    try { await this.inner.modelRuntime.settleCredentialWrites(); }
+    try { this.releaseHttpTransport?.(); }
+    catch { console.warn("[pivot-ui] Model transport cleanup failed"); }
+    try { await this.inner.modelRuntime.dispose(); }
     catch { console.warn("[pivot-ui] Could not settle credential writes"); }
   }
 
@@ -1618,12 +1614,13 @@ export class AgentSessionWrapper {
 // Session registry
 // ============================================================================
 
+type SessionStart = { session: AgentSessionWrapper; realSessionId: string; catalogChanged?: boolean };
 type RpcSessionStatusListener = (runningSessionIds: string[], errorSessionIds: string[]) => void;
 
 declare global {
   var __piStopping: boolean | undefined;
   var __piSessions: Map<string, AgentSessionWrapper> | undefined;
-  var __piStartLocks: Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> | undefined;
+  var __piStartLocks: Map<string, Promise<SessionStart>> | undefined;
   var __piErrorSessionIds: Set<string> | undefined;
   var __piRunningListeners: Set<RpcSessionStatusListener> | undefined;
 }
@@ -1647,7 +1644,7 @@ function getRegistry(): Map<string, AgentSessionWrapper> {
   return globalThis.__piSessions;
 }
 
-function getLocks(): Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> {
+function getLocks(): Map<string, Promise<SessionStart>> {
   if (!globalThis.__piStartLocks) globalThis.__piStartLocks = new Map();
   return globalThis.__piStartLocks;
 }
@@ -1769,7 +1766,7 @@ export async function startRpcSession(
   toolPreset?: ToolPreset,
   requestedModel?: { provider: string; modelId: string },
   preparedManager?: SessionManager,
-): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
+): Promise<SessionStart> {
   const registry = getRegistry();
   const locks = getLocks();
 
@@ -1822,58 +1819,93 @@ export async function startRpcSession(
     const httpRevision = httpSettingsRevision();
     const child=profile?await childServices(cwd,profile):undefined;
     const services = child?.services ?? await createPivotAgentSessionServices({ cwd, agentDir }, legacyAzure || requestedModel?.provider === LEGACY_AZURE_PROVIDER);
-    // Report the configuration failure without echoing SDK parser details.
-    const configWarning = services.modelRuntime.getError() ? "Invalid models.json configuration." : undefined;
-    const desired = requestedModel ?? (legacyAzure ? savedModel : undefined);
-    const startupModel = desired ? services.modelRuntime.getModel(desired.provider, desired.modelId) : undefined;
-    if (desired && (!startupModel || !services.modelRuntime.getAvailableSnapshot().some(
-      (model) => model.provider === desired.provider && model.id === desired.modelId,
-    ))) {
-      if (configWarning) throw new Error(configWarning);
-      if (requestedModel) throw new Error(`Model unavailable: ${desired.provider}/${desired.modelId}`);
-      throw new Error("Saved Azure model could not be restored. Configure its credentials/model before continuing.");
-    }
-    const { session: inner, modelFallbackMessage } = await createAgentSessionFromServices({
-      services,
-      sessionManager,
-      model: startupModel,
-      customTools:child?[inbox(sessionManager)]:parentTools(sessionManager),
-      ...(profile?{thinkingLevel:profile.role.thinkingLevel==="auto"?undefined:profile.role.thinkingLevel}:{}),
-    });
-    if(profile && profile.role.thinkingLevel!=="auto" && inner.thinkingLevel!==profile.role.thinkingLevel) {
-      inner.dispose();await inner.modelRuntime.settleCredentialWrites();throw Error("Unsupported role thinking level: "+profile.role.thinkingLevel);
-    }
-    // Never silently continue an old Azure conversation on a fallback provider/model.
-    if (legacyAzure && !requestedModel && (inner.model?.provider !== savedModel.provider || inner.model?.id !== savedModel.modelId)) {
-      inner.dispose();
-      await inner.modelRuntime.settleCredentialWrites();
-      throw new Error("Saved Azure model could not be restored. Configure its credentials/model before continuing.");
-    }
+    let catalogChanged = false;
+    let wrapper: AgentSessionWrapper;
+    let created: AgentSessionLike | undefined;
+    let releaseTransport: (() => void) | undefined;
+    try {
+      // Report the configuration failure without echoing SDK parser details.
+      const configWarning = services.modelRuntime.getError() ? "Invalid models.json configuration." : undefined;
+      let scopedDefault: typeof requestedModel;
+      // Direct API callers and failed picker loads may not supply a resolved scope.
+      const settings = services.settingsManager;
+      const patterns = settings.getEnabledModels();
+      if (!requestedModel && !sessionFile && patterns?.length) {
+        const scope = await resolveEnabledModels(services.modelRuntime, patterns, true);
+        const scoped = scope.models.find(m => m.provider === settings.getDefaultProvider() && m.id === settings.getDefaultModel())
+          ?? scope.models[0];
+        if (scoped) scopedDefault = { provider: scoped.provider, modelId: scoped.id };
+      }
+      const desired = requestedModel ?? (legacyAzure ? savedModel : scopedDefault);
+      const startupModel = desired ? services.modelRuntime.getModel(desired.provider, desired.modelId) : undefined;
+      if (desired && (!startupModel || !services.modelRuntime.getAvailableSnapshot().some(
+        (model) => model.provider === desired.provider && model.id === desired.modelId,
+      ))) {
+        if (configWarning) throw new Error(configWarning);
+        if (!legacyAzure || requestedModel) throw new Error(`Model unavailable: ${desired.provider}/${desired.modelId}`);
+        throw new Error("Saved Azure model could not be restored. Configure its credentials/model before continuing.");
+      }
+      const beforeSelection = services.modelRuntime.getAvailableSnapshot();
+      const { session: inner, modelFallbackMessage } = await createAgentSessionFromServices({
+        services,
+        sessionManager,
+        model: startupModel,
+        customTools:child?[inbox(sessionManager)]:parentTools(sessionManager),
+        ...(profile?{thinkingLevel:profile.role.thinkingLevel==="auto"?undefined:profile.role.thinkingLevel}:{}),
+      });
+      created = inner;
+      const selectedCatalog = inner.modelRuntime.getAvailableSnapshot();
+      catalogChanged = beforeSelection.length !== selectedCatalog.length
+        || beforeSelection.some((model, i) => model !== selectedCatalog[i]);
+      if (catalogChanged) invalidateModelsCache({ catalogChanged: false });
+      if(profile && profile.role.thinkingLevel!=="auto" && inner.thinkingLevel!==profile.role.thinkingLevel) {
+        throw Error("Unsupported role thinking level: "+profile.role.thinkingLevel);
+      }
+      // Never silently continue an old Azure conversation on a fallback provider/model.
+      if (legacyAzure && !requestedModel && (inner.model?.provider !== savedModel.provider || inner.model?.id !== savedModel.modelId)) {
+        throw new Error("Saved Azure model could not be restored. Configure its credentials/model before continuing.");
+      }
 
-    // Pi 1.3 restores transcript tools first; Pivot policy remains authoritative.
-    // Keep restored indirect tools active only while their owner/exposure rules allow it.
-    activateAllSessionTools(inner);
+      // Pi 1.3 restores transcript tools first; Pivot policy remains authoritative.
+      // Keep restored indirect tools active only while their owner/exposure rules allow it.
+      activateAllSessionTools(inner);
 
-    // New sessions retain pi's deferred persistence until a conversation starts.
-    const releaseTransport = bindModelHttpTransport(inner.modelRuntime, inner.settingsManager);
-    const warning = [configWarning, sessionFile && modelFallbackMessage].filter(Boolean).join(" ");
-    const wrapper = new AgentSessionWrapper(inner, initialPackRevision, warning || undefined, httpRevision, releaseTransport, child);
-    if (globalThis.__piStopping) {
+      // New sessions retain pi's deferred persistence until a conversation starts.
+      releaseTransport = bindModelHttpTransport(inner.modelRuntime, inner.settingsManager);
+      const defaultUnavailable = !desired && !savedModel && settings.getDefaultProvider() && settings.getDefaultModel()
+        && (inner.model?.provider !== settings.getDefaultProvider() || inner.model?.id !== settings.getDefaultModel());
+      const fallback = (modelFallbackMessage || defaultUnavailable) && (inner.model
+        ? `Could not restore the model or refresh its catalog. Using ${inner.model.provider}/${inner.model.id}.`
+        : "No model available. Check your model configuration and credentials.");
+      const warning = [configWarning, fallback].filter(Boolean).join(" ");
+      wrapper = new AgentSessionWrapper(inner, initialPackRevision, warning || undefined, httpRevision, releaseTransport, child);
+    } catch (error) {
+      try { created?.dispose(); }
+      finally {
+        releaseTransport?.();
+        await services.modelRuntime.dispose();
+      }
+      throw error;
+    }
+    const inner = wrapper.inner;
+    try {
+      if (globalThis.__piStopping) throw new Error("Agent runtime is shutting down");
+      wrapper.start();
+
+      const realSessionId = inner.sessionId as string;
+      const realSessionFile = inner.sessionFile as string | undefined;
+      if (realSessionFile && existsSync(realSessionFile)) cacheSessionPath(realSessionId, realSessionFile);
+
+      wrapper.onDestroy(() => {registry.delete(realSessionId);if(child)notifyRunningChange(true);});
+      registry.set(realSessionId, wrapper);
+      if(child)notifyRunningChange(true);
+      wrapper.beginExtensionBinding();
+
+      return { session: wrapper, realSessionId, catalogChanged };
+    } catch (error) {
       await wrapper.destroyAndWait();
-      throw new Error("Agent runtime is shutting down");
+      throw error;
     }
-    wrapper.start();
-
-    const realSessionId = inner.sessionId as string;
-    const realSessionFile = inner.sessionFile as string | undefined;
-    if (realSessionFile && existsSync(realSessionFile)) cacheSessionPath(realSessionId, realSessionFile);
-
-    wrapper.onDestroy(() => {registry.delete(realSessionId);if(child)notifyRunningChange(true);});
-    registry.set(realSessionId, wrapper);
-    if(child)notifyRunningChange(true);
-    wrapper.beginExtensionBinding();
-
-    return { session: wrapper, realSessionId };
   })().finally(() => locks.delete(sessionId));
 
   locks.set(sessionId, starting);

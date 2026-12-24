@@ -36,10 +36,6 @@ export interface ModelConfiguration {
   [key: string]: unknown;
   providers?: Record<string, SavedProvider>;
 }
-export interface TypedConfiguration {
-  version: 2;
-  providers: Record<string, { models: SavedModel[] }>;
-}
 export class ModelConfigurationError extends Error {}
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -73,11 +69,16 @@ export function validateModelConfiguration(value: unknown): asserts value is Mod
         if ([...MODEL_APIS.classifier, ...MODEL_APIS.image].includes(api as never)) fail("A non-chat API cannot be used by a chat model");
         continue;
       }
-      if (typeof model.api !== "string" || !(MODEL_APIS[type] as readonly string[]).includes(model.api)) fail("Choose a supported API for the non-chat model type");
+      if (type === "classifier" && model.contextWindow === undefined) fail("Classifier context window is required");
+      if (model.api && MODEL_APIS[type === "image" ? "classifier" : "image"].includes(model.api as never)) {
+        fail("Model type does not match its API");
+      }
       const url = model.baseUrl ?? provider.baseUrl;
-      if (typeof url !== "string" || !url.trim()) fail("Base URL is required for non-chat models");
-      try { if (!["http:", "https:"].includes(new URL(url).protocol)) fail("Base URL must use HTTP or HTTPS"); }
-      catch { fail("Invalid Base URL"); }
+      if (url !== undefined) {
+        if (typeof url !== "string" || !URL.canParse(url) || !["http:", "https:"].includes(new URL(url).protocol)) {
+          fail("Base URL must use HTTP or HTTPS");
+        }
+      }
       if (type === "image" && model.output !== undefined && (!Array.isArray(model.output) || !model.output.includes("image") || !model.output.every((v) => v === "text" || v === "image"))) fail("Image output must include image");
       const cost = model.cost;
       if (cost !== undefined) {
@@ -91,9 +92,8 @@ export function validateModelConfiguration(value: unknown): asserts value is Mod
   }
 }
 
-// SDK chat definitions may omit cost, but a present cost needs all four base rates.
-// Provider catalogs and the price editor can supply only a subset.
-function completeChatCost(model: SavedModel): SavedModel {
+// Full model definitions require all four rates. Override maps remain partial.
+function completeCost(model: SavedModel): SavedModel {
   if (!model.cost) return model;
   const { cost, ...definition } = model;
   if (Object.values(cost).every((value) => value === undefined)) return definition;
@@ -101,14 +101,8 @@ function completeChatCost(model: SavedModel): SavedModel {
     cacheRead: cost.cacheRead ?? 0, cacheWrite: cost.cacheWrite ?? 0 } };
 }
 
-export function splitModelConfiguration(config: ModelConfiguration) {
-  const typed: TypedConfiguration = { version: 2, providers: {} };
-  const providers = Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) => {
-    const nonChat = (provider.models ?? []).filter((model) => (model.type ?? "chat") !== "chat");
-    if (nonChat.length) Object.defineProperty(typed.providers, name, { value: { models: nonChat }, enumerable: true });
-    const chatModels = provider.models?.filter((model) => (model.type ?? "chat") === "chat").map(completeChatCost);
-    return [name, { ...provider, ...(chatModels && { models: chatModels }) }];
-  }));
-  return { chat: { ...config, providers }, typed };
+export function nativeModelConfiguration(config: ModelConfiguration) {
+  const providers = Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) =>
+    [name, provider.models ? { ...provider, models: provider.models.map(completeCost) } : provider]));
+  return { ...config, providers };
 }
-

@@ -1,5 +1,4 @@
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { getOAuthProviders } from "@/lib/model-runtime";
+import { createPivotModelRuntime, getOAuthProviders } from "@/lib/model-runtime";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { refreshModelCatalog } from "@/lib/model-catalog-refresh";
 import { deleteStoredCredential } from "@/lib/auth-store";
@@ -13,15 +12,19 @@ export async function POST(
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
-  const runtime = await ModelRuntime.create();
-  const oauthProviders = getOAuthProviders(runtime);
-  if (!oauthProviders.some((p) => p.id === provider)) {
-    return Response.json({ error: `Unknown provider: ${provider}` }, { status: 400 });
+  const runtime = await createPivotModelRuntime();
+  try {
+    const oauthProviders = getOAuthProviders(runtime);
+    if (!oauthProviders.some((p) => p.id === provider)) {
+      return Response.json({ error: `Unknown provider: ${provider}` }, { status: 400 });
+    }
+    cancelProviderLogin(provider);
+    await deleteStoredCredential(provider, "oauth");
+    invalidateModelsCache();
+    notifyMcpConfigurationChanged();
+    if (provider === "openrouter") void refreshModelCatalog(provider).catch(() => undefined);
+    return Response.json({ ok: true });
+  } finally {
+    await runtime.dispose();
   }
-  cancelProviderLogin(provider);
-  await deleteStoredCredential(provider, "oauth");
-  invalidateModelsCache();
-  notifyMcpConfigurationChanged();
-  if (provider === "openrouter") void refreshModelCatalog(provider).catch(() => undefined);
-  return Response.json({ ok: true });
 }

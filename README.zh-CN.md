@@ -125,6 +125,7 @@ PIVOT_ALLOWED_DEV_ORIGINS=home.sinc.lol
 ## 本地数据与边界
 
 - 会话历史仍保存在 pi 的本机 `~/.pi/agent/sessions` 目录。可通过 `PI_CODING_AGENT_DIR` 使用其他 pi agent 目录。
+- Pi 1.11 起，聊天、分类和图像模型共用 `models.json`，同一 Provider 下不同类型可用相同 ID。首次加载模型时，Pivot 自动合并同目录的 `pivot-models.json`，校验成功后删除旧文件。如果同一 Provider、类型和 ID 的定义冲突，请按 Models 中的提示核对两份文件，保留所需定义后重新打开 Models。
 - 文件浏览仅面向当前选择的项目和会话中出现过的工作目录，不是通用文件系统浏览器。
 - 默认 Skill Library 位于 `~/.pivot-ui/lib/skills`。pi 的 Skill Pack 配置中已明确设置的库路径不会被自动修改。如果 `libraryRoot` 是相对路径，则会以 `skill-packs.json` 所在目录为基准解析；配置文件中的相对路径值会保持不变。
 

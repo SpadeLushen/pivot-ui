@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { getAgentDir, ModelRuntime, SettingsManager, type McpServerEntry } from "@earendil-works/pi-coding-agent";
+import { createPivotModelRuntime } from "./model-runtime";
+import { getAgentDir, type ModelRuntime, SettingsManager, type McpServerEntry } from "@earendil-works/pi-coding-agent";
 import { loadNativeMcpConfig, nativeMcpModule } from "./native-mcp-config";
 import { nativeProjectTrusted } from "./native-mcp-runtime";
 import { PackWorkspaceAccessError, requirePackWorkspace } from "./workspace-pack-access";
@@ -104,6 +105,7 @@ export function mcpManagementRecord(context: McpManagementContext): McpManagemen
   if (pool().size >= 32) throw new NativeMcpManagementError("mcp.managementBusy", 503);
   const runtime = nativeMcpModule<NativeMcpRuntimeModule>("extensions/mcp/runtime.js");
   let models: Promise<ModelRuntime> | undefined;
+  let retired = false;
   const transports = new Set<NativeMcpTransport>();
   const connection = new runtime.McpServerConnection({
     entry: context.entry, cwd: context.cwd, createTransport: (...args) => {
@@ -111,7 +113,8 @@ export function mcpManagementRecord(context: McpManagementContext): McpManagemen
     },
     credentials: new runtime.McpOAuthCredentialStore(),
     providerToken: async (provider) => {
-      models ??= ModelRuntime.create();
+      if (retired) throw new NativeMcpManagementError("mcp.serverUnavailable", 409);
+      models ??= createPivotModelRuntime();
       return (await (await models).getAuth(provider))?.auth.apiKey;
     },
     onTools: () => {},
@@ -120,7 +123,12 @@ export function mcpManagementRecord(context: McpManagementContext): McpManagemen
   pool().set(context.key, record);
   const offResources = subscribeResourceChanges(context.cwd, () => retire(record));
   const offPacks = subscribeWorkspacePacks(context.cwd, () => retire(record));
-  record.unsubscribe = () => { offResources(); offPacks(); };
+  record.unsubscribe = () => {
+    retired = true;
+    offResources();
+    offPacks();
+    void models?.then(runtime => runtime.dispose()).catch(() => undefined);
+  };
   arm(record);
   return record;
 }
