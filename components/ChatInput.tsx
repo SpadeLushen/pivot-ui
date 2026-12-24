@@ -22,6 +22,7 @@ import { DEFAULT_MAX_ATTACHMENT_BYTES, formatBytes, type ChatAttachment } from "
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { ModelPickerEntry, RoutedModel, SelectedModel } from "@/lib/session-models";
 import { useI18n } from "@/lib/i18n";
+import { prioritizeChatModels } from "@/lib/chat-models";
 import { WorktreeSwitcher } from "./WorktreeSwitcher";
 import { ChatPackSelector } from "./ChatPackSelector";
 import { ModelCatalogRefreshNotice } from "./ModelCatalogRefreshNotice";
@@ -41,6 +42,8 @@ export interface Props {
   isInputSending?: boolean;
   missingCwd?: boolean;
   isModelSelectionPending?: boolean;
+  modelDefaultsPending?: boolean;
+  catalogLoading?: boolean;
   /** Keep draft/upload state mounted while an extension owns the composer slot. */
   suspended?: boolean;
   model?: SelectedModel | null;
@@ -270,7 +273,7 @@ function QueuedMessageRow({ kind, text, onToggle }: { kind: "steer" | "follow-up
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onInputActivity, onSteer, onFollowUp, isStreaming, isInputSending = false, missingCwd = false, isModelSelectionPending = false, suspended = false, model, isAutoModelSelection, modelNames, modelList, onModelChange,
+  onSend, onAbort, onInputActivity, onSteer, onFollowUp, isStreaming, isInputSending = false, missingCwd = false, isModelSelectionPending = false, modelDefaultsPending = false, catalogLoading = false, suspended = false, model, isAutoModelSelection, modelNames, modelList, onModelChange,
   isCompacting, compactResult, routedModel, selectionNotice,
   onRefreshModels, modelsRefreshing = false, modelsRefreshError, modelCatalogError, modelScopeDiagnostics = [], openRouterCatalog,
   thinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -289,7 +292,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const { preferences } = usePreferences();
-  const modelControlsDisabled = missingCwd || isStreaming || isInputSending || isModelSelectionPending;
+  const modelPickerDisabled = missingCwd || isStreaming || isInputSending || isModelSelectionPending;
+  const modelControlsDisabled = modelPickerDisabled || modelDefaultsPending;
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
@@ -691,7 +695,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   // All attachments must finish uploading before the message can be sent.
   const attachmentsReady = attachments.length === 0 || attachments.every((a) => a.status === "ready");
 
-  const canSend = !missingCwd && !isInputSending && !isModelSelectionPending && attachmentsReady && (!!value.trim() || attachments.length > 0);
+  const canSend = !missingCwd && !isInputSending && !isModelSelectionPending && !modelDefaultsPending && attachmentsReady && (!!value.trim() || attachments.length > 0);
   const handleSend = useCallback(async () => {
     const msg = value.trim();
     if (!canSend || suspendedRef.current || isStreaming || composerSendRef.current) return;
@@ -1990,9 +1994,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                       setModelDropdownRect({ top: rect.top, left: rect.left, width: rect.width });
                       setModelQuery("");
+                      if (!modelDropdownOpen && cwd) prioritizeChatModels(cwd);
                       setModelDropdownOpen((v) => !v);
                     }}
-                    disabled={modelControlsDisabled}
+                    disabled={modelPickerDisabled}
                     title={currentDisplayName ?? t("models.selectModel")}
                     aria-label={currentDisplayName ?? t("models.selectModel")}
                     style={{
@@ -2007,13 +2012,13 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       border: "none",
                       borderRadius: 9,
                       color: "var(--text-muted)",
-                      cursor: modelControlsDisabled ? "not-allowed" : "pointer",
+                      cursor: modelPickerDisabled ? "not-allowed" : "pointer",
                       fontSize: 12,
-                      opacity: modelControlsDisabled ? 0.5 : 1,
+                      opacity: modelPickerDisabled ? 0.5 : 1,
                       transition: "background 0.12s, color 0.12s",
                     }}
                     onMouseEnter={(e) => {
-                      if (modelControlsDisabled) return;
+                      if (modelPickerDisabled) return;
                       e.currentTarget.style.background = "var(--bg-hover)";
                       e.currentTarget.style.color = "var(--text)";
                     }}
@@ -2029,7 +2034,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                       compactProvider={isMobile}
                     />
                   </button>
-                  {modelDropdownOpen && modelDropdownRect && !modelControlsDisabled && (() => {
+                  {modelDropdownOpen && modelDropdownRect && !modelPickerDisabled && (() => {
                     const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
                     const bottom = viewportHeight - modelDropdownRect.top + 6;
                     const maxH = Math.max(120, Math.min(modelDropdownRect.top - 8, viewportHeight * 0.6));
@@ -2059,7 +2064,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                         onRefresh={() => { void onRefreshModels(true); }} />}
                       {modelCatalogError && <p role="alert" style={{ padding: "8px 12px", maxWidth: 380, whiteSpace: "normal", color: "var(--text-muted)", fontSize: 12 }}>{t(modelCatalogError)}</p>}
                       <ModelScopeNotice diagnostics={modelScopeDiagnostics} />
-                      {!modelOptions.length && <p style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12 }}>{t(modelQuery.trim() ? "models.noMatchingCatalogModels" : "models.noAvailableModels")}</p>}
+                      {!modelOptions.length && <p style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12 }}>{t(catalogLoading ? "models.loading" : modelQuery.trim() ? "models.noMatchingCatalogModels" : "models.noAvailableModels")}</p>}
                       {modelsByProvider.map((group, gi) => (
                         <div key={group.provider}>
                           {(modelsByProvider.length > 1) && (

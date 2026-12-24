@@ -18,6 +18,7 @@ export type WorkspaceEntry = WorkspaceRecord & { name: string };
 
 /** Tag automatically applied to workspaces created via "Use default directory". */
 export const DEFAULT_WORKSPACE_TAG = "default";
+const workspaceNames = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 export interface WorkspaceGroup {
   key: string;
@@ -59,7 +60,7 @@ export function groupWorkspaces(
   const matches = entries.map((entry) => ({ entry, rank: rank(entry) }))
     .filter((item) => item.rank >= 0)
     .sort((a, b) => a.rank - b.rank
-      || a.entry.name.localeCompare(b.entry.name, undefined, { sensitivity: "base", numeric: true })
+      || workspaceNames.compare(a.entry.name, b.entry.name)
       || a.entry.path.localeCompare(b.entry.path))
     .map(({ entry }) => entry);
   if (mode === "status") {
@@ -109,5 +110,5 @@ export function getWorkspaceEntries(
     if (byPath.has(record.path)) byPath.set(record.path, record);
   }
   return [...byPath.values()].map((record) => ({ ...record, name: workspaceName(record.path) }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.path.localeCompare(b.path));
+    .sort((a, b) => workspaceNames.compare(a.name, b.name) || a.path.localeCompare(b.path));
 }

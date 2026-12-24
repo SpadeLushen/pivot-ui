@@ -70,13 +70,18 @@ export function trackModelCatalogRefresh(controller: AbortController): () => voi
   return () => { controllers.delete(controller); };
 }
 
-export function loadModelsWithCache(cwd: string, loader: () => Promise<ModelsData>): Promise<ModelsData> {
+export function cachedModels(cwd: string): ModelsData | undefined {
   const state = getModelsCacheState();
   const cached = state.entries.get(cwd);
-  if (cached) {
-    if (cached.expiresAt > Date.now() && Array.isArray(cached.data.typedCatalog)) return Promise.resolve(cached.data);
-    state.entries.delete(cwd);
-  }
+  if (!cached) return;
+  if (cached.expiresAt > Date.now() && Array.isArray(cached.data.typedCatalog)) return cached.data;
+  state.entries.delete(cwd);
+}
+
+export function loadModelsWithCache(cwd: string, loader: () => Promise<ModelsData>): Promise<ModelsData> {
+  const state = getModelsCacheState();
+  const cached = cachedModels(cwd);
+  if (cached) return Promise.resolve(cached);
 
   const existingLoad = state.inFlight.get(cwd);
   if (existingLoad) return existingLoad;

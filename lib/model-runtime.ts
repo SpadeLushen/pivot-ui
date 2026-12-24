@@ -53,15 +53,9 @@ export async function createPivotModelRuntime(
 // Shared model/auth runtime entry points and compatibility with saved identities.
 // ============================================================================
 
-/** Create services with compatibility in place before the SDK chooses a saved model. */
-export async function createPivotAgentSessionServices(
+/** Workspace settings and local providers only; no resource discovery or extension factories. */
+export async function createPivotBaseModelServices(
   options: Parameters<typeof createAgentSessionServices>[0], legacyAzure = false,
-) {
-  return buildPivotAgentSessionServices(options, legacyAzure);
-}
-
-async function buildPivotAgentSessionServices(
-  options: Parameters<typeof createAgentSessionServices>[0], legacyAzure: boolean,
 ) {
   const agentDir = options.agentDir ?? getAgentDir();
   const settingsManager = options.settingsManager ?? SettingsManager.create(options.cwd, agentDir);
@@ -73,6 +67,14 @@ async function buildPivotAgentSessionServices(
     signal: options.modelRuntimeSignal,
   }, requested);
   if (options.modelRuntime) await enableLegacyAzure(modelRuntime, requested);
+  return { agentDir, settingsManager, modelRuntime };
+}
+
+/** Create services with compatibility in place before the SDK chooses a saved model. */
+export async function createPivotAgentSessionServices(
+  options: Parameters<typeof createAgentSessionServices>[0], legacyAzure = false,
+) {
+  const { agentDir, settingsManager, modelRuntime } = await createPivotBaseModelServices(options, legacyAzure);
   const services = await createAgentSessionServices({ ...options, agentDir, settingsManager, modelRuntime,
     resourceLoaderOptions: { ...options.resourceLoaderOptions,
       extensionFactories: [...nativeMcpExtensions(), workspaceToolExtension(), llamaExtension(modelRuntime, agentDir),

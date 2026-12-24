@@ -2,10 +2,10 @@ import { stat } from "fs/promises";
 import { join, resolve } from "path";
 import { getAgentDir, type SettingsManager } from "@earendil-works/pi-coding-agent";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { loadModelsWithCache, type ModelsData } from "@/lib/models-cache";
+import { cachedModels, loadModelsWithCache, modelCatalogGeneration, type ModelsData } from "@/lib/models-cache";
 import { resolveEnabledModels, sdkInitialModel } from "@/lib/model-scope";
 import { modelCatalogRefreshStatus } from "@/lib/model-catalog-refresh";
-import { createPivotAgentSessionServices } from "@/lib/model-runtime";
+import { createPivotAgentSessionServices, createPivotBaseModelServices } from "@/lib/model-runtime";
 import { configuredModelRefs, modelIdentity, runtimeCatalog } from "@/lib/model-catalog";
 import { roleModel } from "@/lib/subagents/role-model";
 import { ModelConfigurationError } from "@/lib/typed-model-config";
@@ -26,7 +26,7 @@ function compareModelEntries(
     || modelNameCollator.compare(a.id, b.id);
 }
 
-async function loadModels(cwd: string): Promise<ModelsData> {
+async function loadModels(cwd: string, preview = false): Promise<ModelsData> {
   const nameMap = new Map<string, string>();
   let modelList: ModelPickerEntry[] = [];
   let defaultModel: { provider: string; modelId: string } | null = null;
@@ -35,13 +35,15 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   const thinkingLevelMaps: Record<string, Record<string, string | null>> = {};
 
   const agentDir = getAgentDir();
-  const services = await createPivotAgentSessionServices({ cwd, agentDir });
+  const services = preview
+    ? await createPivotBaseModelServices({ cwd, agentDir })
+    : await createPivotAgentSessionServices({ cwd, agentDir });
   const runtime = services.modelRuntime;
   const { excluded, customChat } = await configuredModelRefs(join(agentDir, "models.json"));
   const settings: SettingsManager = services.settingsManager;
   const patterns = settings.getEnabledModels();
-  const scope = await resolveEnabledModels(runtime, patterns);
-  const typedCatalog = runtimeCatalog(runtime, excluded);
+  const scope = await resolveEnabledModels(runtime, patterns, preview);
+  const typedCatalog = preview ? [] : runtimeCatalog(runtime, excluded);
   const visible = scope.models.filter((m) => !excluded.has(modelIdentity("chat", m.provider, m.id)));
   modelList = visible.map((m) => ({
     id: m.id,
@@ -67,7 +69,7 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   const defaultThinkingLevel = settings.getDefaultThinkingLevel() ?? null;
   if (provider && modelId && visible.some((m) => m.provider === provider && m.id === modelId)) {
     defaultModel = { provider, modelId };
-  } else if (visible.length) {
+  } else if (!preview && visible.length) {
     // Honour a valid enabledModels scope in SDK order; sorting the menu is presentation only.
     const initial = scope.scoped ? visible[0] : await sdkInitialModel(runtime);
     const selected = visible.find(m => m.provider === initial?.provider && m.id === initial.id) ?? visible[0];
@@ -91,7 +93,8 @@ const EMPTY_MODELS: ModelsData = {
 };
 
 export async function GET(req: Request) {
-  const requestedCwd = new URL(req.url).searchParams.get("cwd") || process.cwd();
+  const params = new URL(req.url).searchParams;
+  const requestedCwd = params.get("cwd") || process.cwd();
   const cwd = resolve(requestedCwd);
 
   let cwdStat;
@@ -105,14 +108,25 @@ export async function GET(req: Request) {
   }
 
   try {
-    const data = await loadModelsWithCache(cwd, () => loadModels(cwd));
-    return Response.json({ ...data,
+    // A warm chat needs just one response. On a miss, don't join a slow full
+    // load until the browser has received the local picker entries.
+    let data = cachedModels(cwd);
+    if (!data && params.get("initial") === "1") {
+      const base = await loadModelsWithCache(`base\0${cwd}`, () => loadModels(cwd, true));
+      data = cachedModels(cwd);
+      if (!data) return Response.json({
+        ...base, partial: true, catalogGeneration: modelCatalogGeneration(),
+      });
+    }
+    data ??= await loadModelsWithCache(cwd, () => loadModels(cwd));
+    return Response.json({ ...data, catalogGeneration: modelCatalogGeneration(),
       ...(data.llamaConfigured ? { llamaCatalog: modelCatalogRefreshStatus("llama.cpp", cwd) } : {}),
       ...(data.typedCatalog.some((model) => model.provider === "openrouter" && model.configured)
         ? { openRouterCatalog: modelCatalogRefreshStatus("openrouter", cwd) } : {}),
     });
   } catch (error) {
-    return Response.json({ ...EMPTY_MODELS,
+    return Response.json({ ...EMPTY_MODELS, catalogGeneration: modelCatalogGeneration(),
+      ...(params.get("initial") === "1" ? { partial: true } : {}),
       ...(error instanceof ModelConfigurationError ? { catalogError: error.message } : {}),
     });
   }

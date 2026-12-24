@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidateModelsCache } from "@/lib/models-cache";
 import { getAgentDir, ProjectTrustStore, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { requirePackWorkspace, PackWorkspaceAccessError } from "@/lib/workspace-pack-access";
 import { notifyMcpConfigurationChanged } from "@/lib/session-resource-events";
@@ -32,6 +33,7 @@ export async function POST(req: Request) {
     const cwd = await requirePackWorkspace(body.cwd.trim());
     new ProjectTrustStore(getAgentDir()).set(cwd, true);
     // Same-cwd sessions reload at idle boundaries, including when the Pack retry fails.
+    invalidateModelsCache();
     notifyMcpConfigurationChanged(cwd);
     schedulePackMcpSync(cwd);
     return NextResponse.json({ cwd, trusted: true });

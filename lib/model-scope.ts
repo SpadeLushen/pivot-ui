@@ -4,6 +4,8 @@ import { trackModelCatalogRefresh, type ModelScopeDiagnosticDto } from "./models
 import { piSdkModule } from "./pi-sdk-module";
 
 type ModelResolver = {
+  resolveModelScopeFromModels(patterns: string[], models: ReturnType<ModelRuntime["getAvailableSnapshot"]>):
+    Awaited<ReturnType<typeof resolveModelScopeWithDiagnostics>>;
   findInitialModel(options: { modelRuntime: ModelRuntime; scopedModels: []; isContinuing: false }):
     Promise<{ model?: { provider: string; id: string } }>;
 };
@@ -15,10 +17,17 @@ export async function sdkInitialModel(modelRuntime: ModelRuntime) {
 }
 
 /** Resolve only during a cached load. Auth availability refresh is cancellable and bounded. */
-export async function resolveEnabledModels(runtime: ModelRuntime, patterns: string[] | undefined) {
+export async function resolveEnabledModels(runtime: ModelRuntime, patterns: string[] | undefined, preview = false) {
   const snapshot = runtime.getAvailableSnapshot();
   const diagnostics: ModelScopeDiagnosticDto[] = [];
   if (!patterns?.length) return { models: snapshot, diagnostics, scoped: false };
+  if (preview) {
+    // Reuse the SDK matcher without refreshing auth or falling back to all
+    // providers when the only matches belong to unloaded extensions.
+    const resolver = piSdkModule<ModelResolver>("core/model-resolver.js");
+    const { scopedModels } = resolver.resolveModelScopeFromModels(patterns, snapshot);
+    return { models: scopedModels.map(({ model }) => model), diagnostics, scoped: true };
+  }
   const controller = new AbortController();
   const untrack = trackModelCatalogRefresh(controller);
   const timeout = setTimeout(() => controller.abort(), 5_000);

@@ -1,5 +1,5 @@
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { createPivotAgentSessionServices, LEGACY_AZURE_PROVIDER } from "@/lib/model-runtime";
+import { createPivotAgentSessionServices, createPivotBaseModelServices, LEGACY_AZURE_PROVIDER } from "@/lib/model-runtime";
 import { invalidateModelsCache } from "@/lib/models-cache";
 
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -11,8 +11,13 @@ export async function PATCH(req: Request) {
     if (!body.cwd || typeof body.cwd !== "string") {
       return Response.json({ error: "cwd is required" }, { status: 400 });
     }
-    const { settingsManager, modelRuntime } = await createPivotAgentSessionServices({ cwd: body.cwd, agentDir: getAgentDir() }, body.provider === LEGACY_AZURE_PROVIDER);
+    const options = { cwd: body.cwd, agentDir: getAgentDir() };
+    const { settingsManager, modelRuntime } = await createPivotBaseModelServices(options, body.provider === LEGACY_AZURE_PROVIDER);
     if (body.provider !== undefined || body.modelId !== undefined) {
+      // Only extension-defined choices require the full resource loader.
+      if (body.provider && body.modelId && !modelRuntime.getModel(body.provider, body.modelId)) {
+        await createPivotAgentSessionServices({ ...options, settingsManager, modelRuntime });
+      }
       if (!body.provider || !body.modelId || !modelRuntime.getModel(body.provider, body.modelId)) {
         return Response.json({ error: "Invalid model" }, { status: 400 });
       }
@@ -25,7 +30,7 @@ export async function PATCH(req: Request) {
     await settingsManager.flush();
     const errors = settingsManager.drainErrors();
     if (errors.length) throw errors[0];
-    invalidateModelsCache();
+    invalidateModelsCache({ catalogChanged: false });
     return Response.json({ success: true });
   } catch (error) {
     return Response.json({ error: String(error) }, { status: 500 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { invalidateChatModels } from "@/lib/chat-models";
+
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { sendAgentCommand } from "@/lib/agent-client";
@@ -633,6 +635,7 @@ export function PluginsConfig({
       });
       const next = (await res.json()) as PluginsResponse & { error?: string };
       if (!res.ok || next.error) throw new Error(next.error ?? `HTTP ${res.status}`);
+      void invalidateChatModels(pkg.scope === "project" ? cwd : undefined);
       setData(next);
       if (action === "remove") {
         setSelected(next.packages[0] ? packageKey(next.packages[0]) : null);
@@ -669,6 +672,7 @@ export function PluginsConfig({
       });
       const next = (await res.json()) as PluginsResponse & { error?: string };
       if (!res.ok || next.error) throw new Error(next.error ?? `HTTP ${res.status}`);
+      void invalidateChatModels(installScope === "project" ? cwd : undefined);
       setData(next);
       const installed = findInstalledPackage(next.packages, source, installScope);
       setSelected(installed ? packageKey(installed) : key);
@@ -689,6 +693,7 @@ export function PluginsConfig({
     setActionMessage(null);
     try {
       await sendAgentCommand(sessionId, { type: "reload" });
+      void invalidateChatModels(cwd);
       onReloaded?.();
       await loadPlugins();
       setActionMessage("Session reloaded.");

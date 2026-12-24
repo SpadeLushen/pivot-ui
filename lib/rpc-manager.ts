@@ -910,8 +910,8 @@ export class AgentSessionWrapper {
           await this.inner.settingsManager.flush();
           const errors = this.inner.settingsManager.drainErrors();
           if (errors.length) throw errors[0];
+          invalidateModelsCache({ catalogChanged: false });
         }
-        invalidateModelsCache();
         invalidateSessionListCache();
         if (command.thinkingLevel !== undefined) {
           const result = await this.send({ type: "set_thinking_level", level: command.thinkingLevel, returnEffective: true }) as { level: string };
@@ -995,8 +995,8 @@ export class AgentSessionWrapper {
           await this.inner.settingsManager.flush();
           const errors = this.inner.settingsManager.drainErrors();
           if (errors.length) throw errors[0];
+          invalidateModelsCache({ catalogChanged: false });
         }
-        invalidateModelsCache();
         invalidateSessionListCache();
         return command.returnEffective === true ? { level: effectiveLevel } : null;
       }
@@ -1135,6 +1135,7 @@ export class AgentSessionWrapper {
       case "reload": {
         if (this.isRunning()) throw new AgentBusyError();
         await this.reloadResources();
+        invalidateModelsCache();
         return { success: true };
       }
 

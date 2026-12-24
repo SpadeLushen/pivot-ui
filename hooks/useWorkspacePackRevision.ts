@@ -5,12 +5,13 @@ import type { WorkspaceSkillPacksResponse, WorkspacePackMcpSyncResponse } from "
 
 export interface WorkspacePackSnapshot {
   revision: number;
+  appliedPackIds: string[];
   definitionsRevision: string;
   pendingServers: string[];
   application?: "applied" | "pending" | "failed";
   syncError: string | null;
 }
-const empty: WorkspacePackSnapshot = { revision: -1, definitionsRevision: "", pendingServers: [], syncError: null };
+const empty: WorkspacePackSnapshot = { revision: -1, appliedPackIds: [], definitionsRevision: "", pendingServers: [], syncError: null };
 type Entry = { snapshot: WorkspacePackSnapshot; listeners: Set<() => void>; stop?: () => void;
   pending?: Promise<void>; activate?: boolean; rerun?: boolean };
 const entries = new Map<string, Entry>();
@@ -42,7 +43,7 @@ async function refreshSnapshot(cwd: string, entry: Entry, activate: boolean): Pr
   let next = entry.snapshot;
   try {
     const data = await json<WorkspaceSkillPacksResponse>(await fetch(`/api/workspace-skill-packs?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store" }));
-    next = { revision: data.revision, definitionsRevision: data.definitionsRevision ?? "",
+    next = { revision: data.revision, appliedPackIds: data.appliedPacks.map(pack => pack.packId), definitionsRevision: data.definitionsRevision ?? "",
       pendingServers: data.pendingNativeMcpServers ?? [], application: data.application, syncError: null };
     if (activate || data.mcpSyncNeeded || entry.snapshot.syncError) next = await synchronize(cwd, next);
   } catch (error) { next = { ...next, syncError: error instanceof Error ? error.message : String(error) }; }

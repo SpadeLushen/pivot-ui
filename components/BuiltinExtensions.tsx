@@ -1,4 +1,6 @@
 "use client";
+
+import { invalidateChatModels } from "@/lib/chat-models";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspaceTrust } from "@/hooks/useWorkspaceTrust";
@@ -47,6 +49,7 @@ export function BuiltinExtensions({ cwd, sessionId, active = true, onClose }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd, sessionId, action: name ? "save" : "retry", name, enabled, scope,
           revision: scope === "global" ? data.globalRevision : data.revision }) });
+      if (response.ok && name) void invalidateChatModels(scope === "global" ? undefined : cwd);
       const next = await response.json() as BuiltinExtensionsSnapshot & { error?: string };
       if (epoch !== generation.current) return;
       if (!response.ok) throw new Error(next.error ?? "plugins.builtinRequestFailed");

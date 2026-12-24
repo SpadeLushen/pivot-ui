@@ -211,7 +211,7 @@ export function ChatWindow({ embedded=false, messageSearch, session, subagentSes
 
   const {
     loading, error, messages, entryIds, entryTimestamps, streamState,
-    agentRunning, inputSending, modelSelectionPending, promptGeneration, modelNames, modelProviders, modelList, modelThinkingLevels, modelThinkingLevelMaps, thinkingLevel,
+    agentRunning, inputSending, modelSelectionPending, modelDefaultsPending, catalogLoading, promptGeneration, modelNames, modelProviders, modelList, modelThinkingLevels, modelThinkingLevelMaps, thinkingLevel,
     openRouterCatalog, modelCatalogError, modelScopeDiagnostics, modelsRefreshing, modelsRefreshError, refreshOpenRouterModels,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, selectedModelInfo, routedModel, selectionNotice, sessionStats,
@@ -375,6 +375,8 @@ export function ChatWindow({ embedded=false, messageSearch, session, subagentSes
       isStreaming={agentRunning}
       isInputSending={inputSending}
       isModelSelectionPending={modelSelectionPending}
+      modelDefaultsPending={modelDefaultsPending}
+      catalogLoading={catalogLoading}
       model={selectedModelInfo}
       routedModel={routedModel}
       selectionNotice={selectionNotice}

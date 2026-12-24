@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Package, PackagePlus, TriangleAlert } from "lucide-react";
-import type { AppliedPackInfo, SkillPackInfo, WorkspaceSkillPacksResponse } from "@/lib/api-types";
+import type { SkillPackInfo, WorkspaceSkillPacksResponse } from "@/lib/api-types";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspacePackState, announceWorkspacePackChange } from "@/hooks/useWorkspacePackRevision";
 import { requiresWorkspaceTrust, WorkspacePackRequestError, type WorkspacePackErrorResponse } from "@/lib/workspace-pack-feedback";
@@ -32,7 +32,9 @@ export function ChatPackSelector({ cwd, refreshKey, onChanged, isMobile, disable
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [packs, setPacks] = useState<SkillPackInfo[]>([]);
-  const [applied, setApplied] = useState<AppliedPackInfo[]>([]);
+  const [loadedPackIds, setLoadedPackIds] = useState<string[]>([]);
+  // The closed button only needs the IDs already read by the revision watcher.
+  const applied = open && !loading ? loadedPackIds : packState.appliedPackIds;
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
 
@@ -43,10 +45,11 @@ export function ChatPackSelector({ cwd, refreshKey, onChanged, isMobile, disable
       fetch("/api/skill-packs").then((r) => json<{ packs: SkillPackInfo[] } & JsonResponse>(r, t)),
     ]);
     if (generation !== loadGeneration.current) return false;
-    setApplied(ws.appliedPacks);
+    const ids = ws.appliedPacks.map(pack => pack.packId);
+    setLoadedPackIds(ids);
     setRevision(ws.revision);
     setPacks(list.packs);
-    setSelected(ws.appliedPacks.map((pack) => pack.packId));
+    setSelected(ids);
     return true;
   }, [cwd, t]);
 
@@ -57,7 +60,7 @@ export function ChatPackSelector({ cwd, refreshKey, onChanged, isMobile, disable
       .finally(() => { if (generation === loadGeneration.current) setLoading(false); });
   }, [load]);
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || !open) return;
     reload();
     const generationRef = loadGeneration;
     return () => { generationRef.current++; };
@@ -88,7 +91,7 @@ export function ChatPackSelector({ cwd, refreshKey, onChanged, isMobile, disable
         await json<JsonResponse>(await fetch("/api/workspace-skill-packs/apply", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cwd, packIds: [...applied.map((item) => item.packId), packId], workspaceRevision: revision }),
+          body: JSON.stringify({ cwd, packIds: [...applied, packId], workspaceRevision: revision }),
         }), t);
       } else {
         await json<JsonResponse>(await fetch(`/api/workspace-skill-packs?cwd=${encodeURIComponent(cwd)}&packId=${encodeURIComponent(packId)}&workspaceRevision=${revision}`, { method: "DELETE" }), t);
@@ -99,7 +102,7 @@ export function ChatPackSelector({ cwd, refreshKey, onChanged, isMobile, disable
       if (await load()) onChanged?.();
     } catch (e) {
       if (generation !== loadGeneration.current) return;
-      setSelected(applied.map((pack) => pack.packId));
+      setSelected(applied);
       setError(e instanceof Error ? e.message : String(e));
       if (e instanceof WorkspacePackRequestError && e.plan && requiresWorkspaceTrust(e.plan)) trust.refresh();
     } finally { setBusy(false); }

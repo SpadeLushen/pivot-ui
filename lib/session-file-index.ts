@@ -144,7 +144,7 @@ async function summarize(path: string, fileMtime: number): Promise<SessionSummar
   return summary;
 }
 
-async function fileStamp(path: string) {
+export async function fileStamp(path: string) {
   const s = await stat(path, { bigint: true });
   return s.isFile() ? { key: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`, mtime: Number(s.mtimeMs) } : null;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { invalidateChatModels } from "@/lib/chat-models";
+
 import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { ArrowLeft, Check as CheckIcon, Cpu, Eye, EyeOff, Plus, Search, X } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -1592,6 +1594,7 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
       const d = await res.json() as { success?: boolean; error?: string };
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);
       else {
+        void invalidateChatModels();
         setSavedOk(true); setCatalogRevision((revision) => revision + 1);
         loadOAuthProviders(); loadApiKeyProviders();
         setTimeout(() => setSavedOk(false), 2000);
@@ -1607,18 +1610,25 @@ export function ModelsConfig({ onClose, variant = "modal" }: { onClose: () => vo
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
   const activeApiKey = apiKeyProviders.filter(hasApiKeyEntry);
 
+  const refreshAuth = () => {
+    void invalidateChatModels();
+    loadOAuthProviders();
+    loadApiKeyProviders();
+    setCatalogRevision((revision) => revision + 1);
+  };
+
   // Resolve current detail
   const detailContent = (() => {
     if (!selection) return null;
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <div><OAuthDetail key={p.id} provider={p} onRefresh={() => { loadOAuthProviders(); loadApiKeyProviders(); setCatalogRevision((revision) => revision + 1); }} /><ProviderModelCatalog key={`${p.id}:${p.loggedIn}:${p.storedType}:${catalogRevision}`} providerId={p.id} /></div>;
+      return <div><OAuthDetail key={p.id} provider={p} onRefresh={refreshAuth} /><ProviderModelCatalog key={`${p.id}:${p.loggedIn}:${p.storedType}:${catalogRevision}`} providerId={p.id} /></div>;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <div><ApiKeyDetail key={p.id} provider={p} onRefresh={() => { loadOAuthProviders(); loadApiKeyProviders(); setCatalogRevision((revision) => revision + 1); }} /><ProviderModelCatalog key={`${p.id}:${p.configured}:${p.storedType}:${catalogRevision}`} providerId={p.id} /></div>;
+      return <div><ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAuth} /><ProviderModelCatalog key={`${p.id}:${p.configured}:${p.storedType}:${catalogRevision}`} providerId={p.id} /></div>;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];

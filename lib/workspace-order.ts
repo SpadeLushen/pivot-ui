@@ -75,16 +75,12 @@ export function getWorkspaceProjects(
   recentUserMessageWorkspaces: readonly string[] | ReadonlyMap<string, number> = [],
   draftUpdates: ReadonlyMap<string, number> = new Map(),
 ): string[] {
-  const baseProjects = [...getRecentProjects(sessions), ...customWorkspaces, ...getSessionProjects(sessions)]
-    .filter((project, index, projects) => projects.indexOf(project) === index && !hiddenWorkspaces.has(project));
-  const baseSet = new Set(baseProjects);
+  const baseSet = new Set([...getRecentProjects(sessions), ...customWorkspaces, ...getSessionProjects(sessions)]);
+  for (const project of hiddenWorkspaces) baseSet.delete(project);
   // Retain the legacy explicit-order input for callers without timestamps.
   const recentProjects = Array.isArray(recentUserMessageWorkspaces)
     ? recentUserMessageWorkspaces as readonly string[] : [];
-  const ordered = [
-    ...recentProjects.filter((project) => baseSet.has(project)),
-    ...baseProjects,
-  ].filter((project, index, projects) => projects.indexOf(project) === index);
+  const ordered = [...new Set([...recentProjects.filter((project) => baseSet.has(project)), ...baseSet])];
   const activity = new Map(draftUpdates);
   if (!Array.isArray(recentUserMessageWorkspaces)) {
     for (const [root, updatedAt] of recentUserMessageWorkspaces as ReadonlyMap<string, number>) {

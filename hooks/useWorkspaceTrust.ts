@@ -1,4 +1,6 @@
 "use client";
+
+import { invalidateChatModels } from "@/lib/chat-models";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { confirmWorkspaceTrust, readWorkspaceTrust } from "@/lib/workspace-pack-feedback";
@@ -38,6 +40,7 @@ export function useWorkspaceTrust(cwd: string, active = true) {
     setState({ cwd, trusted: false, error: null });
     try {
       await confirmWorkspaceTrust(cwd, t);
+      void invalidateChatModels(cwd);
       if (epoch !== generation.current) return false;
       setState({ cwd, trusted: null, error: null });
       const current = await readWorkspaceTrust(cwd);

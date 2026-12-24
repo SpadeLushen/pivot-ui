@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { invalidateModelsCache } from "@/lib/models-cache";
 import { requirePackWorkspace, PackWorkspaceAccessError } from "@/lib/workspace-pack-access";
 import { readBuiltinSnapshot } from "@/lib/builtin-extension-snapshot";
 import { writeBuiltinSetting } from "@/lib/builtin-extension-settings";
@@ -32,6 +33,7 @@ export async function PATCH(req: Request) {
       catch { return NextResponse.json({ error: "plugins.builtinApplyFailed" }, { status: 409 }); }
     } else if (input.action === "save") {
       await writeBuiltinSetting(cwd, input);
+      invalidateModelsCache();
     } else return NextResponse.json({ error: "plugins.builtinInvalid" }, { status: 400 });
     return NextResponse.json(await readBuiltinSnapshot(cwd, sessionId));
   } catch (error) { return failure(error); }

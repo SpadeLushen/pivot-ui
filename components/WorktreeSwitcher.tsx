@@ -82,13 +82,16 @@ export function WorktreeSwitcher({ cwd, disabled = false, onCwdChange }: Props) 
   useEffect(() => {
     if (!cwd) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     Promise.all([
-      fetch(`/api/worktrees?cwd=${encodeURIComponent(cwd)}`).then((res) => res.json() as Promise<{ projectRoot?: string; isGit?: boolean; isTopLevel?: boolean; worktrees?: WorktreeEntry[]; error?: string }>),
-      fetch(`/api/git?cwd=${encodeURIComponent(cwd)}&action=branches`).then((res) => res.ok ? res.json() as Promise<{ branches?: GitBranch[] }> : null),
+      fetch(`/api/worktrees?cwd=${encodeURIComponent(cwd)}`, { signal }).then((res) => res.json() as Promise<{ projectRoot?: string; isGit?: boolean; isTopLevel?: boolean; worktrees?: WorktreeEntry[]; error?: string }>),
+      // Only opening the menu and subsequent mutations need the branch list.
+      refreshKey === 0 ? null : fetch(`/api/git?cwd=${encodeURIComponent(cwd)}&action=branches`, { signal })
+        .then((res) => res.ok ? res.json() as Promise<{ branches?: GitBranch[] }> : null),
     ])
       .then(([data, branchData]) => {
-        if (cancelled || data.error || !data.projectRoot) return;
+        if (signal.aborted || data.error || !data.projectRoot) return;
         const projectRoot = data.projectRoot;
         setState(previous => ({
           projectRoot,
@@ -100,7 +103,7 @@ export function WorktreeSwitcher({ cwd, disabled = false, onCwdChange }: Props) 
       })
       .catch(() => { /* Keep the last snapshot until the next refresh. */ });
 
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [cwd, refreshKey]);
 
   useEffect(() => {

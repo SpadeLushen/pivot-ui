@@ -59,8 +59,9 @@ interface Props {
   onClose?: () => void;
 }
 
-async function validateWorkspaceDirectory(cwd: string) {
+async function validateWorkspaceDirectory(cwd: string, signal: AbortSignal) {
   const response = await fetch("/api/cwd/validate", {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ cwd }),
@@ -754,18 +755,39 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
     }
   }, [selectedCwdProp]);
 
-  const workspaceSelectionGeneration = useRef(0);
+  // Show the target's indexed conversations immediately, but only commit
+  // a working directory (and mount its tools) after server validation.
+  const [pendingProject, setPendingProject] = useState<string | null>(null);
+  const selection = useRef<AbortController | null>(null);
+  const cancelSelection = useCallback(() => {
+    selection.current?.abort();
+    selection.current = null;
+    setPendingProject(null);
+  }, []);
   useEffect(() => {
-    workspaceSelectionGeneration.current++;
-    return () => { workspaceSelectionGeneration.current++; };
-  }, [selectedCwd, selectedCwdProp]);
+    cancelSelection();
+    return () => selection.current?.abort();
+  }, [selectedCwd, selectedCwdProp, cancelSelection]);
 
   // Workspace metadata is not filesystem permission. Revalidate before
   // selecting a workspace or restoring a sessionless composer.
-  const handleProjectSelect = useCallback(async (project: string, onSettled?: () => void) => {
-    const generation = ++workspaceSelectionGeneration.current;
+  const handleProjectSelect = useCallback(async (project: string, onSettled?: () => void, picker?: { tag?: string }) => {
+    selection.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    selection.current = controller;
+    if (!picker && !onSettled) {
+      setPendingProject(project);
+      setMoreWorkspacesOpen(false);
+    } else setPendingProject(null);
     try {
-      let { cwd, projectRoot: root } = await validateWorkspaceDirectory(project);
+      let { cwd, projectRoot: root } = await validateWorkspaceDirectory(project, signal);
+      if (signal.aborted) return null;
+      if (picker && (picker.tag || hiddenWorkspaces.has(root))) {
+        const { tag } = picker;
+        await updateWorkspace({ path: root, removed: false, ...(tag ? { tag, tagIfEmpty: true } : {}) });
+        if (signal.aborted) return null;
+      }
       // Homepage new-chat restoration is explicit and must not consult a
       // workspace's older session record. Ordinary switches restore it.
       const remembered = onSettled ? null : loadLastChat(root);
@@ -774,18 +796,18 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
         : undefined;
       if (target && target.cwd !== cwd) {
         try {
-          cwd = (await validateWorkspaceDirectory(target.cwd)).cwd;
+          cwd = (await validateWorkspaceDirectory(target.cwd, signal)).cwd;
         } catch {
           target = undefined;
         }
       } else if (remembered?.kind === "new" && remembered.cwd !== cwd) {
         try {
-          cwd = (await validateWorkspaceDirectory(remembered.cwd)).cwd;
+          cwd = (await validateWorkspaceDirectory(remembered.cwd, signal)).cwd;
         } catch {
           // A removed worktree falls back to the project's new-chat screen.
         }
       }
-      if (generation !== workspaceSelectionGeneration.current) return null;
+      if (signal.aborted) return null;
       setSelectedCwd(cwd);
       if (target) onSelectSession(target);
       else onNewSession?.("", cwd, root);
@@ -793,18 +815,23 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
       setMoreWorkspacesOpen(false);
       setError(null);
     } catch (error) {
-      if (generation === workspaceSelectionGeneration.current) setError(String(error));
+      if (signal.aborted) return null;
+      setError(String(error));
       return error instanceof Error ? error.message : String(error);
     } finally {
+      if (selection.current === controller) {
+        selection.current = null;
+        setPendingProject(null);
+      }
       onSettled?.();
     }
     return null;
-  }, [allSessions, onSelectSession, onNewSession]);
+  }, [allSessions, onSelectSession, onNewSession, hiddenWorkspaces, updateWorkspace]);
 
   // AppShell owns restoration by session ID. Only choose a default workspace
   // when it has no session to restore.
   useEffect(() => {
-    if (!workspacesReady || loading || restoringWorkspace || restoringInitialSession) return;
+    if (selection.current || !workspacesReady || loading || restoringWorkspace || restoringInitialSession) return;
 
     if (selectedCwd === null && !selectedCwdProp) {
       if (initialNewSessionCwd && !restoredRef.current) {
@@ -825,37 +852,32 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
   // An automatic `tag` is sent as `tagIfEmpty`, so a tag another client already
   // stored is never overwritten.
-  const selectWorkspaceDirectory = useCallback(async (path: string, tag?: string): Promise<string | null> => {
-    try {
-      workspaceSelectionGeneration.current++;
-      const { cwd, projectRoot: project } = await validateWorkspaceDirectory(path);
-      // Merely choosing a directory does not register it. Only update metadata
-      // when applying an automatic tag or restoring an archived workspace.
-      if (tag || hiddenWorkspaces.has(project)) {
-        await updateWorkspace({ path: project, removed: false, ...(tag ? { tag, tagIfEmpty: true } : {}) });
-      }
-      return await handleProjectSelect(cwd);
-    } catch (e) {
-      return e instanceof Error ? e.message : String(e);
-    }
-  }, [updateWorkspace, handleProjectSelect, hiddenWorkspaces]);
+  const selectWorkspaceDirectory = useCallback((path: string, tag?: string) =>
+    handleProjectSelect(path, undefined, { tag }), [handleProjectSelect]);
 
   const handleDefaultCwd = useCallback(async (): Promise<string | null> => {
+    cancelSelection();
+    const controller = new AbortController();
+    selection.current = controller;
     try {
       // Read the browser's local calendar on each click, including after a time zone change.
       const now = new Date();
       const month = String(now.getMonth() + 1).padStart(2, "0");
       const day = String(now.getDate()).padStart(2, "0");
       const date = `${now.getFullYear()}${month}${day}`;
-      const res = await fetch(`/api/default-cwd?date=${date}`, { method: "POST" });
+      const res = await fetch(`/api/default-cwd?date=${date}`, { method: "POST", signal: controller.signal });
       const data = await res.json().catch(() => ({})) as { cwd?: string; error?: string };
+      if (controller.signal.aborted) return null;
       if (!res.ok || data.error) return data.error ?? `HTTP ${res.status}`;
       if (!data.cwd) return "Workspace creation did not return a path";
       return selectWorkspaceDirectory(data.cwd, DEFAULT_WORKSPACE_TAG);
     } catch (error) {
+      if (controller.signal.aborted) return null;
       return error instanceof Error ? error.message : String(error);
+    } finally {
+      if (selection.current === controller) selection.current = null;
     }
-  }, [selectWorkspaceDirectory]);
+  }, [selectWorkspaceDirectory, cancelSelection]);
 
   useEffect(() => {
     const outsidePress = (event: PointerEvent) => {
@@ -887,11 +909,11 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   // open session after manually switching worktrees. Unlike a workspace's
   // remembered-session restore, an explicit pick closes the mobile drawer.
   const handleSelectSessionFromList = useCallback((s: SessionInfo) => {
-    workspaceSelectionGeneration.current++;
+    cancelSelection();
     if (s.cwd) setSelectedCwd(s.cwd);
     if(s.subagent && onChildListClick)onChildListClick(s);else onSelectSession(s);
     if (isMobile) onClose?.();
-  }, [isMobile, onClose, onSelectSession,onChildListClick]);
+  }, [isMobile, onClose, onSelectSession, onChildListClick, cancelSelection]);
 
   const handleNewSession = useCallback(() => {
     if (!selectedCwd) return;
@@ -900,10 +922,10 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
     const tempId = typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-    workspaceSelectionGeneration.current++;
+    cancelSelection();
     onNewSession?.(tempId, selectedCwd, projectRootFor(selectedCwd) ?? selectedCwd);
     if (isMobile && onNewSession) onClose?.();
-  }, [selectedCwd, onNewSession, projectRootFor, isMobile, onClose]);
+  }, [selectedCwd, onNewSession, projectRootFor, isMobile, onClose, cancelSelection]);
 
   const handleNewWorkspace = useCallback(() => {
     setMoreWorkspacesOpen(false);
@@ -914,8 +936,10 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
   // User messages and draft edits both count as activity; selection and
   // assistant replies do not. Inactive workspaces retain their saved order.
-  const workspaceProjects = workspacesReady ? getWorkspaceProjects(allSessions, customWorkspaces, hiddenWorkspaces, recentUserMessageWorkspaces, workspaceDraftUpdates) : [];
-  const selectedProject = projectRootFor(selectedCwd);
+  const workspaceProjects = useMemo(() => workspacesReady
+    ? getWorkspaceProjects(allSessions, customWorkspaces, hiddenWorkspaces, recentUserMessageWorkspaces, workspaceDraftUpdates) : [],
+    [workspacesReady, allSessions, customWorkspaces, hiddenWorkspaces, recentUserMessageWorkspaces, workspaceDraftUpdates]);
+  const selectedProject = pendingProject ?? activeRoot;
   const { resident: residentWorkspaceProjects, overflow: overflowWorkspaceProjects } = getWorkspaceDisplayGroups(workspaceProjects, selectedProject);
 
   const updateMoreWorkspacesPlacement = useCallback(() => {
@@ -990,19 +1014,30 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
 
   // Archiving on any device also moves this browser off the archived workspace.
   useEffect(() => {
-    if (workspacesReady && selectedProject && hiddenWorkspaces.has(selectedProject)) {
-      const next = getWorkspaceProjects(allSessions, customWorkspaces, hiddenWorkspaces, recentUserMessageWorkspaces, workspaceDraftUpdates)[0];
+    if (!selection.current && workspacesReady && activeRoot && hiddenWorkspaces.has(activeRoot)) {
+      const next = workspaceProjects[0];
       if (next) void handleProjectSelect(next);
       else setSelectedCwd(null);
     }
-  }, [workspacesReady, selectedProject, hiddenWorkspaces, allSessions, customWorkspaces, recentUserMessageWorkspaces, workspaceDraftUpdates, handleProjectSelect]);
+  }, [workspacesReady, activeRoot, hiddenWorkspaces, workspaceProjects, handleProjectSelect]);
 
-  const workspaceActivityByProject = new Map(
-    workspaceProjects.map((project) => [
-      project,
-      getWorkspaceActivity(project, allSessions, runningSessionIds, unreadSessionIds, errorSessionIds, waitingSessionIds),
-    ] as const),
-  );
+  const sessionsByProject = useMemo(() => {
+    const groups = new Map<string, SessionInfo[]>();
+    for (const session of allSessions) {
+      const root = session.projectRoot ?? session.cwd;
+      const group = groups.get(root);
+      if (group) group.push(session);
+      else groups.set(root, [session]);
+    }
+    return groups;
+  }, [allSessions]);
+  const workspaceActivityByProject = useMemo(() => {
+    const activity = new Map<string, WorkspaceActivity>();
+    for (const [root, group] of sessionsByProject) {
+      activity.set(root, getWorkspaceActivity(root, group, runningSessionIds, unreadSessionIds, errorSessionIds, waitingSessionIds));
+    }
+    return activity;
+  }, [sessionsByProject, runningSessionIds, unreadSessionIds, errorSessionIds, waitingSessionIds]);
 
   const handleWorkspaceArchive = useCallback((project: string) => {
     if (workspaceArchiveConfirmation !== project) {
@@ -1125,16 +1160,17 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
   );
 
   const filteredSessions = useMemo(() => {
-    const scoped = selectedProject
-      ? listedSessions.filter((s) => (s.projectRoot ?? s.cwd) === selectedProject)
-      : listedSessions;
+    const group = selectedProject ? sessionsByProject.get(selectedProject) ?? [] : listedSessions;
+    const scoped = showChildren ? group : group.filter((s) => !s.subagent);
     return search.phrase ? rankSessionMatches(scoped, search.phrase, search.contentIds) : scoped;
-  }, [listedSessions, selectedProject, search.phrase, search.contentIds]);
+  }, [listedSessions, sessionsByProject, showChildren, selectedProject, search.phrase, search.contentIds]);
 
   // Search is flat and already ranked; the normal tree sorts by activity.
-  const sessionTree = search.phrase
+  const showForks = preferences["fork-hierarchy-enabled"];
+  const sessionTree = useMemo(() => search.phrase
     ? filteredSessions.map((session) => ({ session, children: [] }))
-    : buildSessionTree(filteredSessions, preferences["fork-hierarchy-enabled"], childLayout === "branch");
+    : buildSessionTree(filteredSessions, showForks, childLayout === "branch"),
+    [filteredSessions, search.phrase, showForks, childLayout]);
 
   return (
     <>
@@ -1163,16 +1199,16 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
         </div>
 
         <nav className="sidebar-primary-navigation" aria-label={t("app.settings")}>
-          <SidebarNavigationAction label="Skills" disabled={!selectedCwd || !onOpenSkills} onClick={() => onOpenSkills?.()}>
+          <SidebarNavigationAction label="Skills" disabled={!selectedCwd || pendingProject !== null || !onOpenSkills} onClick={() => onOpenSkills?.()}>
             <ScrollText size={19} strokeWidth={1.8} aria-hidden="true" />
           </SidebarNavigationAction>
-          <SidebarNavigationAction label={t("tools.title")} disabled={!selectedCwd || !onOpenMcp} onClick={() => onOpenMcp?.()}>
+          <SidebarNavigationAction label={t("tools.title")} disabled={!selectedCwd || pendingProject !== null || !onOpenMcp} onClick={() => onOpenMcp?.()}>
             <Network size={19} strokeWidth={1.8} aria-hidden="true" />
           </SidebarNavigationAction>
-          <SidebarNavigationAction label="Packs" disabled={!selectedCwd || !onOpenPacks} onClick={() => onOpenPacks?.()}>
+          <SidebarNavigationAction label="Packs" disabled={!selectedCwd || pendingProject !== null || !onOpenPacks} onClick={() => onOpenPacks?.()}>
             <Box size={19} strokeWidth={1.8} aria-hidden="true" />
           </SidebarNavigationAction>
-          <SidebarNavigationAction label="Plugins" disabled={!selectedCwd || !onOpenPlugins} onClick={() => onOpenPlugins?.()}>
+          <SidebarNavigationAction label="Plugins" disabled={!selectedCwd || pendingProject !== null || !onOpenPlugins} onClick={() => onOpenPlugins?.()}>
             <PlugZap size={19} strokeWidth={1.8} aria-hidden="true" />
           </SidebarNavigationAction>
           <SidebarNavigationAction label={t("app.settings")} disabled={!onOpenSettings} onClick={() => onOpenSettings?.()}>
@@ -1370,7 +1406,7 @@ export function SessionSidebar({ childLayout="branch",showChildren=true,onChildL
         <div className="sidebar-session-heading">
           <span style={{ paddingLeft: 10 }}>{t("app.recentSessions")}</span>
           <div className="sidebar-session-actions">
-            <button type="button" className="sidebar-new-session" disabled={!selectedCwd} onClick={handleNewSession} title={t("nav.newSession")}>
+            <button type="button" className="sidebar-new-session" disabled={!selectedCwd || pendingProject !== null} onClick={handleNewSession} title={t("nav.newSession")}>
               <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
               <span>{t("nav.newSession")}</span>
             </button>

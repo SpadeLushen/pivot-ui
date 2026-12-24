@@ -17,6 +17,13 @@ import { childStarting, clearRpcSessionError, getRpcSession } from "@/lib/rpc-ma
 import { setUnreadSession } from "@/lib/session-unread";
 import { sessionDirectoryMissing } from "@/lib/session-working-directory";
 import { resolveSessionProject } from "@/lib/worktree";
+import { fileStamp } from "@/lib/session-file-index";
+
+function checkDirectory(cwd: string | undefined, params: URLSearchParams) {
+  if (cwd && params.has("checkCwd")) {
+    try { return sessionDirectoryMissing(cwd); } catch { /* Still serve history if the check fails. */ }
+  }
+}
 
 // BranchNavigator still traverses recursively, so keep the response tree shallow.
 const MAX_PROJECTED_TREE_DEPTH = 200;
@@ -129,13 +136,23 @@ export async function GET(
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
+    const searchParams = new URL(req.url).searchParams;
+    const deferThinking = searchParams.has("deferThinking");
+    const deferToolResultImages = searchParams.has("deferMedia");
+    // Only the deferred transcript is reusable. Directory availability is
+    // independent of the file stamp and must be checked even on a hit.
+    const before = deferThinking && deferToolResultImages ? await fileStamp(filePath) : null;
+    if (before && req.headers.get("x-pivot-history") === before.key) {
+      const header = readSessionHeader(filePath);
+      if (header?.id === id) return NextResponse.json({
+        unchanged: true, missingCwd: checkDirectory(header.cwd, searchParams),
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (req.signal.aborted) return new Response(null, { status: 204 });
     const sm = SessionManager.open(filePath);
     const entries = sm.getEntries() as never;
     const leafId = sm.getLeafId();
     const tree = projectTreeForResponse(sm.getTree());
-    const searchParams = new URL(req.url).searchParams;
-    const deferThinking = searchParams.has("deferThinking");
-    const deferToolResultImages = searchParams.has("deferMedia");
     const context = buildSessionContext(entries, leafId, { deferThinking, deferToolResultImages });
 
     const header = sm.getHeader();
@@ -168,13 +185,13 @@ export async function GET(
       parentSessionId,
     } : null;
 
-    let missingCwd: boolean | undefined;
-    if (header?.cwd && searchParams.has("checkCwd")) {
-      try { missingCwd = sessionDirectoryMissing(header.cwd); } catch { /* Still serve history if the check fails. */ }
-    }
+    // Do not mark a projection as reusable if the file changed while reading.
+    const historyRevision = before && (await fileStamp(filePath).catch(() => null))?.key === before.key
+      ? before.key : undefined;
     return NextResponse.json({
       sessionId: id,
-      missingCwd,
+      historyRevision,
+      missingCwd: checkDirectory(header?.cwd, searchParams),
       filePath,
       info,
       leafId,

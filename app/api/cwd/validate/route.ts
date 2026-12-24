@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { statSync, type Stats } from "fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "os";
 import { isAbsolute, resolve } from "path";
 import { resolveSessionProject } from "@/lib/worktree";
-import { allowFileRoot } from "@/lib/file-access";
+import { allowFileRoot } from "@/lib/allowed-roots";
 
 function normalizeCwd(cwd: string): string {
   if (cwd === "~") return homedir();
@@ -23,19 +23,20 @@ export async function POST(req: Request) {
     }
 
     const normalizedCwd = normalizeCwd(cwd);
-    let stat: Stats;
+    let directory;
     try {
-      stat = statSync(normalizedCwd);
+      directory = await stat(normalizedCwd);
     } catch {
       return NextResponse.json({ error: `Directory does not exist: ${cwd}` }, { status: 400 });
     }
 
-    if (!stat.isDirectory()) {
+    if (!directory.isDirectory()) {
       return NextResponse.json({ error: `Path is not a directory: ${cwd}` }, { status: 400 });
     }
 
-    allowFileRoot(normalizedCwd);
     const { projectRoot } = await resolveSessionProject(normalizedCwd);
+    if (req.signal.aborted) return new Response(null, { status: 204 });
+    allowFileRoot(normalizedCwd);
     return NextResponse.json({ success: true, cwd: normalizedCwd, projectRoot });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });

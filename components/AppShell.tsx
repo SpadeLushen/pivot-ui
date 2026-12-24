@@ -24,7 +24,7 @@ import type { EnterBehavior, TimeFormat } from "@/lib/preferences-types";
 import { copyText } from "@/lib/clipboard";
 import { replaceSessionUrl } from "@/lib/session-url";
 import { loadLastChat, saveLastChat, forgetLastSessionId } from "@/lib/last-session";
-import { sessionDetailUrl, type SessionData } from "@/lib/session-detail";
+import { readSessionDetail, sessionDetailUrl, type SessionData } from "@/lib/session-detail";
 import { encodeFilePathForApi, getFileName } from "@/lib/file-paths";
 import { buildAtMentionText } from "@/lib/file-fuzzy";
 import type { SessionInfo, SessionTreeNode, ExtensionStatusItem } from "@/lib/types";
@@ -550,7 +550,7 @@ export function AppShell() {
         return;
       }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json() as SessionData;
+      const data = await readSessionDetail(response);
       if (controller.signal.aborted || seq !== restoreSeqRef.current) return;
       if (!data.info || data.sessionId !== id || data.info.id !== id) throw new Error("Invalid session response");
       handleSelectSession(data.info, data);

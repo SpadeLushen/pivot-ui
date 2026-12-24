@@ -14,9 +14,8 @@ import type {
 } from "@/lib/types";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { buildAmbiguousModelProviders } from "@/lib/model-display";
-import type { ModelScopeDiagnosticDto } from "@/lib/models-cache";
-import type { ModelPickerEntry, RoutedModel, SelectedModel } from "@/lib/session-models";
-import type { TypedModelEntry } from "@/lib/model-catalog";
+import { cachedChatModels, emptyChatModels, invalidateChatModels, loadChatModels, onChatModelsInvalidated } from "@/lib/chat-models";
+import type { RoutedModel, SelectedModel } from "@/lib/session-models";
 import { successfulResponseModel } from "@/lib/response-model";
 import { MissingWorkingDirectoryError } from "@/lib/missing-working-directory";
 import { readInputReceipt, sendAgentCommand } from "@/lib/agent-client";
@@ -30,14 +29,13 @@ import { getSessionDocumentTitle, nextBackgroundTitleStatus, type BackgroundTitl
 import { useTimings } from "@/hooks/useTimings";
 import { useSessionStatistics } from "@/hooks/useSessionStatistics";
 import { useModelCatalogRefresh } from "@/hooks/useModelCatalogRefresh";
-import type { ModelCatalogRefreshStatus } from "@/lib/model-refresh-types";
 import type { SlashArgumentCompletion } from "@/lib/pi-types";
 import type { ChatInputHandle } from "@/components/ChatInput";
 import { usePreferences } from "@/lib/preferences-context";
 import { useI18n } from "@/lib/i18n";
 import { supportedThinkingLevel, type ThinkingLevelOption } from "@/lib/thinking-levels";
 
-import { sessionDetailUrl, type SessionData } from "@/lib/session-detail";
+import { cachedTranscript, readSessionDetail, sessionDetailUrl, type SessionData } from "@/lib/session-detail";
 
 function syncApplicationTitle() {
   const meta = document.head.querySelector<HTMLMetaElement>('meta[name="application-title"]');
@@ -199,7 +197,10 @@ const PROMPT_SETTLE_POLL_MS = 600;
 const PROMPT_SETTLE_MAX_MS = 20_000;
 const AGENT_STATE_RECONCILE_MS = 15_000;
 const EVENT_STREAM_CONNECT_TIMEOUT_MS = 5_000;
+const COLD_EVENT_STREAM_CONNECT_TIMEOUT_MS = 30_000;
 const PREWARM_ACTIVITY_INTERVAL_MS = 30_000;
+const IDLE_SESSION_PREWARM_DELAY_MS = 650;
+const HISTORY_PREWARM_DELAY_MS = 1_600;
 const MAX_NOTICES = 5;
 const NOTICE_VISIBLE_MS = 5000;
 const NOTICE_EXIT_ANIMATION_MS = 180;
@@ -374,21 +375,6 @@ function findExpectedExtensionCommand(text: string, commands: readonly SlashComm
 
 export type { ChatInputHandle } from "@/components/ChatInput";
 
-type ModelEntry = ModelPickerEntry;
-type ModelsResponse = {
-  models: Record<string, string>;
-  typedCatalog?: TypedModelEntry[];
-  catalogUnavailable?: boolean;
-  catalogError?: string;
-  modelScopeDiagnostics?: ModelScopeDiagnosticDto[];
-  openRouterCatalog?: ModelCatalogRefreshStatus;
-  modelList?: ModelEntry[];
-  defaultModel?: SelectedModel | null;
-  thinkingLevels?: Record<string, string[]>;
-  thinkingLevelMaps?: Record<string, Record<string, string | null>>;
-  defaultThinkingLevel?: string | null;
-};
-
 type SlashCommandsResponse = {
   commands?: SlashCommandInfo[];
 };
@@ -408,9 +394,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const { t } = useI18n();
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
-  const [modelSelectionPending, setModelSelectionPending] = useState(isNew);
-  const modelSelectionPendingRef = useRef(isNew);
-  const initialModelSelectionRef = useRef(false);
+  const [modelSelectionPending, setModelSelectionPending] = useState(false);
+  const modelSelectionPendingRef = useRef(false);
+  const [modelDefaultsPending, setModelDefaultsPending] = useState(isNew);
+  const initialModelSelectionRef = useRef(!isNew);
   const autoThinkingModelRef = useRef<SelectedModel | null>(null);
 
   const newSessionWorkspace = useRef<Pick<SessionInfo, "projectRoot" | "worktreeBranch"> | null>(null);
@@ -436,20 +423,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const queueRevisionRef = useRef(0);
   const agentEventRevisionRef = useRef(0);
   const [promptGeneration, setPromptGeneration] = useState(0);
-  const [modelNames, setModelNames] = useState<Record<string, string>>({});
+  const modelCwd = workspaceCwd ?? "";
+  const [catalog, setCatalog] = useState(() => cachedChatModels(modelCwd));
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const {
+    models: modelNames, modelList, typedCatalog: modelCatalog,
+    catalogError: modelCatalogError = null, modelScopeDiagnostics = [], openRouterCatalog = null,
+    thinkingLevels: modelThinkingLevels, thinkingLevelMaps: modelThinkingLevelMaps,
+  } = catalog ?? emptyChatModels;
+  const catalogUnavailable = catalog?.partial || catalog?.catalogUnavailable !== false;
   const modelProviders = useMemo(() => buildAmbiguousModelProviders(modelNames), [modelNames]);
-  const [modelList, setModelList] = useState<ModelEntry[]>([]);
-  const [modelCatalog, setModelCatalog] = useState<TypedModelEntry[]>([]);
-  const [catalogUnavailable, setCatalogUnavailable] = useState(true);
-  const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
-  const [modelScopeDiagnostics, setModelScopeDiagnostics] = useState<ModelScopeDiagnosticDto[]>([]);
-  const [openRouterCatalog, setOpenRouterCatalog] = useState<ModelCatalogRefreshStatus | null>(null);
   const modelsReadRevision = useRef(0);
   const [routedModel, setRoutedModel] = useState<RoutedModel | null>(null);
   const contextRequestRevisionRef = useRef(0);
   const [modelCatalogRevision, setModelCatalogRevision] = useState(0);
-  const [modelThinkingLevels, setModelThinkingLevels] = useState<Record<string, string[]>>({});
-  const [modelThinkingLevelMaps, setModelThinkingLevelMaps] = useState<Record<string, Record<string, string | null>>>({});
   const [newSessionModel, setNewSessionModel] = useState<SelectedModel | null>(null);
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>("auto");
@@ -584,14 +571,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const savedSelection = data?.context.selectedModel ?? data?.context.model ?? null;
   const savedCatalogModel = modelCatalog.find(m => m.type === "chat" && m.provider === savedSelection?.provider && m.id === savedSelection?.modelId);
-  const selectionNotice: "unknown" | "missing" | null = !currentModelOverride && savedSelection
+  const selectionNotice: "unknown" | "missing" | null = !catalogLoading && !currentModelOverride && savedSelection
     ? catalogUnavailable ? "unknown" : !savedCatalogModel ? "missing" : null
     : null;
   // Unknown catalog: preserve the recorded choice. Known missing router: SDK physical fallback.
   const historySelection = savedCatalogModel?.virtual || catalogUnavailable
     ? savedSelection : (data?.context.legacyModel ?? savedSelection);
   const currentModel: SelectedModel | null = currentModelOverride ?? historySelection ?? pendingModel ?? null;
-  const displayModel: SelectedModel | null = isNew ? (newSessionModel ?? newSessionDefaultModel) : currentModel;
+  const previewDefault = modelDefaultsPending && catalog?.partial ? catalog.defaultModel : null;
+  const displayModel: SelectedModel | null = isNew ? (newSessionModel ?? newSessionDefaultModel ?? previewDefault) : currentModel;
   const selectedCatalogModel = modelCatalog.find(m => m.type === "chat" && m.provider === displayModel?.provider && m.id === displayModel?.modelId);
   const selectedModelInfo = displayModel ? { ...displayModel,
     ...(selectedCatalogModel ? { virtual: displayModel.virtual ?? selectedCatalogModel.virtual,
@@ -620,12 +608,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, []);
 
   const { stats: sessionStats, refresh: refreshSessionStats } = useSessionStatistics(
-    sessionIdRef.current ?? session?.id ?? null,
+    // Initial history supplies both the selected leaf and the first message
+    // revision. Reading statistics sooner opens the same file twice.
+    loading ? null : sessionIdRef.current ?? session?.id ?? null,
     agentRunning ? null : activeLeafId,
     agentRunning || isCompacting, messages, promptGeneration,
   );
 
-  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, runId?: number, preloaded?: SessionData | null) => {
+  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, runId?: number, preloaded?: SessionData | null, signal?: AbortSignal) => {
     const epoch = inputEpochRef.current;
     const eventRevision = agentEventRevisionRef.current;
     const contextRevision = contextRequestRevisionRef.current;
@@ -634,7 +624,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (showLoading) setLoading(true);
       let d = preloaded;
       if (d?.sessionId !== sid) {
-        const res = await fetch(sessionDetailUrl(sid, showLoading && includeState), { cache: "no-store" });
+        const previous = showLoading && includeState ? cachedTranscript(sid) : undefined;
+        const res = await fetch(sessionDetailUrl(sid, showLoading && includeState), {
+          cache: "no-store", signal,
+          headers: previous?.historyRevision ? { "x-pivot-history": previous.historyRevision } : undefined,
+        });
         if (res.status === 404) {
           if (showLoading) {
             setData(null);
@@ -647,7 +641,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           return null;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        d = await res.json() as SessionData;
+        d = await readSessionDetail(res, previous);
       }
       if (sessionIdRef.current !== sid || inputEpochRef.current !== epoch
         || contextRequestRevisionRef.current !== contextRevision || (runId !== undefined && (!agentRunRef.current.isCurrent(runId)
@@ -673,7 +667,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (!includeState) return null;
 
       try {
-        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
+        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`, { signal });
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as { running: boolean; state?: AgentStateResponse };
         if (sessionIdRef.current !== sid || inputEpochRef.current !== epoch
@@ -694,14 +688,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         return agentState;
       } catch (e) {
-        console.error("Failed to load agent state:", e);
+        if (!signal?.aborted) console.error("Failed to load agent state:", e);
         return null;
       }
     } catch (e) {
-      setError(String(e));
+      if (!signal?.aborted) setError(String(e));
       return null;
     } finally {
-      if (showLoading && !messagesLoaded) setLoading(false);
+      if (showLoading && !messagesLoaded && !signal?.aborted) setLoading(false);
     }
   }, [applyLiveModels, applyLiveThinkingLevel, publishNested]);
 
@@ -796,7 +790,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const ensureNewSession = useCallback(async () => {
     if (!isNew || !newSessionCwd) return sessionIdRef.current;
     if (ensuringNewSessionRef.current) return ensuringNewSessionRef.current;
-    if (modelSelectionPendingRef.current) return null;
+    if (!initialModelSelectionRef.current || modelSelectionPendingRef.current) return null;
 
     const epoch = inputEpochRef.current;
     const promise = (async () => {
@@ -892,7 +886,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return data?.items ?? [];
   }, []);
 
-  const connectEvents = useCallback((sid: string, clearError = false): Promise<EventStreamConnectionResult> => {
+  const connectEvents = useCallback((sid: string, clearError = false, timeoutMs = EVENT_STREAM_CONNECT_TIMEOUT_MS): Promise<EventStreamConnectionResult> => {
     const connectionEpoch = ++eventConnectionEpochRef.current;
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
@@ -910,7 +904,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         clearTimeout(timeout);
         resolve({ status, source: es });
       };
-      const timeout = setTimeout(() => settle("timeout"), EVENT_STREAM_CONNECT_TIMEOUT_MS);
+      const timeout = setTimeout(() => settle("timeout"), timeoutMs);
 
       es.onmessage = (e) => {
         if (eventSourceRef.current !== es || sessionIdRef.current !== sid) return;
@@ -956,7 +950,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const ensureEventsConnected = useCallback(async (sid: string) => {
     // An open stream can still belong to a wrapper that was reclaimed while idle.
-    const result = await connectEvents(sid);
+    // A send can beat deferred prewarming. Cold SSE waits for the shared
+    // runtime startup before it can acknowledge the connection.
+    const warm = eventSourceRef.current?.readyState === EventSource.OPEN;
+    const result = await connectEvents(sid, false, warm ? EVENT_STREAM_CONNECT_TIMEOUT_MS : COLD_EVENT_STREAM_CONNECT_TIMEOUT_MS);
     if (result.status === "missing_cwd") throw new MissingWorkingDirectoryError();
     if (result.status === "connected" || result.source.readyState === EventSource.OPEN) return;
     if (eventSourceRef.current === result.source) eventSourceRef.current = null;
@@ -967,15 +964,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // A new chat owns one provisional runtime; sending and slash discovery share
   // its startup promise. No session file is created just to warm MCP.
   useEffect(() => {
-    if (!isNew || modelSelectionPending) return;
+    if (!isNew || modelDefaultsPending || modelSelectionPending) return;
     let cancelled = false;
-    void ensureNewSession().then((sid) => {
-      if (!cancelled && sid && sessionIdRef.current === sid && !inputRequestRef.current && !eventSourceRef.current) {
-        void connectEvents(sid);
-      }
-    }).catch((error) => console.warn("Failed to prewarm new session:", error));
-    return () => { cancelled = true; };
-  }, [isNew, modelSelectionPending, ensureNewSession, connectEvents]);
+    const prewarm = setTimeout(() => {
+      if (inputRequestRef.current || eventSourceRef.current) return;
+      void ensureNewSession().then((sid) => {
+        if (!cancelled && sid && sessionIdRef.current === sid && !inputRequestRef.current && !eventSourceRef.current) {
+          void connectEvents(sid);
+        }
+      }).catch((error) => console.warn("Failed to prewarm new session:", error));
+    }, IDLE_SESSION_PREWARM_DELAY_MS);
+    return () => { cancelled = true; clearTimeout(prewarm); };
+  }, [isNew, modelDefaultsPending, modelSelectionPending, ensureNewSession, connectEvents]);
 
   const prewarmForInput = useCallback(() => {
     if (isSubagent || inputRequestRef.current || agentRunRef.current.running) return;
@@ -991,12 +991,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       return;
     }
     const sid = sessionIdRef.current;
-    if (!sid) return;
+    if (!sid || eventSourceRef.current?.readyState === EventSource.CONNECTING) return;
+    const connectionEpoch = eventConnectionEpochRef.current;
     void fetch(`/api/agent/${encodeURIComponent(sid)}`, { cache: "no-store" }).then(async (response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const state = await response.json() as { running?: boolean };
       if (!state.running && inputEpochRef.current === epoch && sessionIdRef.current === sid
-        && !inputRequestRef.current && !agentRunRef.current.running) void connectEvents(sid);
+        && connectionEpoch === eventConnectionEpochRef.current
+        && !inputRequestRef.current && !agentRunRef.current.running) void connectEvents(sid, true);
     }).catch((error) => console.warn("Failed to prewarm session:", error));
   }, [isNew, isSubagent, ensureNewSession, connectEvents]);
 
@@ -1565,7 +1567,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleSend = useCallback(async (message: string, attachments?: ChatAttachment[]) => {
     const trimmedMessage = message.trim();
-    if ((!trimmedMessage && !attachments?.length) || agentRunRef.current.running || inputRequestRef.current || modelSelectionPendingRef.current) return false;
+    if ((!trimmedMessage && !attachments?.length) || agentRunRef.current.running || inputRequestRef.current || !initialModelSelectionRef.current || modelSelectionPendingRef.current) return false;
     const thinkingSelection = displayModel ? { modelId: displayModel.modelId, level: thinkingLevel } : undefined;
     const requestId = createNoticeId();
     const epoch = inputEpochRef.current;
@@ -1744,6 +1746,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       autoThinkingModelRef.current = nextLevel === "auto" ? { provider, modelId } : null;
       setThinkingLevel(nextLevel);
       if (isNew) {
+        // An explicit choice wins even if the extension catalog is still loading.
+        initialModelSelectionRef.current = true;
+        setModelDefaultsPending(false);
         setNewSessionModel({ provider, modelId });
         setPendingModel({ provider, modelId });
         try {
@@ -1784,33 +1789,22 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadModels = useCallback(async (signal?: AbortSignal) => {
     const revision = ++modelsReadRevision.current;
-    const modelCwd = newSessionCwd ?? session?.cwd ?? "";
-    const modelsUrl = modelCwd ? `/api/models?cwd=${encodeURIComponent(modelCwd)}` : "/api/models";
     const initializing = isNew && !initialModelSelectionRef.current;
+    setCatalogLoading(true);
+    setCatalog(cachedChatModels(modelCwd));
     try {
-      const [res, shared] = await Promise.all([
-        fetch(modelsUrl, signal ? { signal } : undefined),
+      const [d, shared] = await Promise.all([
+        loadChatModels(modelCwd, (snapshot) => {
+          if (revision === modelsReadRevision.current) setCatalog(snapshot);
+        }, signal, isNew ? 180 : undefined),
         initializing ? refreshPreferences() : Promise.resolve(null),
       ]);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const d = await res.json() as ModelsResponse;
       signal?.throwIfAborted();
-      if (revision !== modelsReadRevision.current) return;
-      setModelCatalogError(d.catalogError ?? null);
-      setModelScopeDiagnostics(d.modelScopeDiagnostics ?? []);
-      setOpenRouterCatalog(d.openRouterCatalog ?? null);
-      setModelNames(d.models);
-      setModelCatalog(d.typedCatalog ?? []);
-      setCatalogUnavailable(d.catalogUnavailable !== false);
-      setModelThinkingLevels(d.thinkingLevels ?? {});
-      setModelThinkingLevelMaps(d.thinkingLevelMaps ?? {});
-      const nextModelList = d.modelList ?? [];
-      setModelList(nextModelList);
+      if (revision !== modelsReadRevision.current || !d || d.partial) return;
       if (isNew) {
-        const match = d.defaultModel
-          ? nextModelList.find((m) => m.id === d.defaultModel?.modelId && m.provider === d.defaultModel?.provider)
+        const defaultModel = d.defaultModel
+          ? d.modelList.find((m) => m.id === d.defaultModel?.modelId && m.provider === d.defaultModel?.provider)
           : undefined;
-        const defaultModel = match;
         setNewSessionDefaultModel(defaultModel ? { provider: defaultModel.provider, modelId: defaultModel.id } : null);
         if (initializing && !thinkingLevelUserSelectedRef.current) {
           const saved = (shared ?? preferencesRef.current)["model-thinking-levels"];
@@ -1824,16 +1818,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
       }
     } finally {
-      if (initializing && revision === modelsReadRevision.current && !signal?.aborted) {
-        initialModelSelectionRef.current = true;
-        modelSelectionPendingRef.current = false;
-        setModelSelectionPending(false);
+      if (revision === modelsReadRevision.current && !signal?.aborted) {
+        setCatalogLoading(false);
+        if (initializing) {
+          initialModelSelectionRef.current = true;
+          setModelDefaultsPending(false);
+        }
       }
     }
-  }, [isNew, newSessionCwd, session?.cwd, refreshPreferences, addNotice, t]);
+  }, [isNew, modelCwd, refreshPreferences, addNotice, t]);
 
+  const refreshCatalogSnapshot = useCallback(() => invalidateChatModels(modelCwd, true), [modelCwd]);
   const { refresh: refreshOpenRouterModels, refreshing: modelsRefreshing, refreshError: modelsRefreshError } =
-    useModelCatalogRefresh("openrouter", workspaceCwd ?? undefined, loadModels);
+    useModelCatalogRefresh("openrouter", workspaceCwd ?? undefined, refreshCatalogSnapshot);
 
   const subagentBuiltinBusyError = useCallback((commandName: string): string => {
     if (commandName === "compact") return t("chat.subagentCompactUnsupported");
@@ -1904,7 +1901,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           await Promise.all([
             loadSession(sid, false, true),
             ...(isSubagent ? [] : [loadSlashCommands()]),
-            loadModels(),
+            invalidateChatModels(modelCwd),
           ]);
           return complete({ handled: true, message: "Reloaded session resources" });
         }
@@ -1953,7 +1950,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } finally {
       if (commandName === "compact") setIsCompacting(false);
     }
-  }, [addNotice, agentRunning, dismissErrorNotices, ensureNewSession, isNew, isSubagent, isCompacting, loadModels, loadSession, loadSlashCommands, onSessionNameChange, promoteNewSession, onSessionStatsPanelOpen, reconcileAgentState, refreshSessionStats, subagentBuiltinBusyError, t]);
+  }, [addNotice, agentRunning, dismissErrorNotices, ensureNewSession, isNew, isSubagent, isCompacting, modelCwd, loadSession, loadSlashCommands, onSessionNameChange, promoteNewSession, onSessionStatsPanelOpen, reconcileAgentState, refreshSessionStats, subagentBuiltinBusyError, t]);
 
   // Queued (undelivered) messages live in the queue panel only; the chat gets
   // the real user message when pi delivers it (user message_end event). An
@@ -2079,7 +2076,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [opts.chatInputRef, addNotice]);
 
   const handleThinkingLevelChange = useCallback(async (level: ThinkingLevelOption) => {
-    if (modelSelectionPendingRef.current || inputRequestRef.current || agentRunRef.current.running) return;
+    if (!initialModelSelectionRef.current || modelSelectionPendingRef.current || inputRequestRef.current || agentRunRef.current.running) return;
     modelSelectionPendingRef.current = true;
     setModelSelectionPending(true);
     thinkingLevelUserSelectedRef.current = true;
@@ -2114,18 +2111,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // selected session's runtime may replace this shortly through the extension
   // UI event bridge.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    let prewarm: ReturnType<typeof setTimeout> | undefined;
     baseDocumentTitleRef.current = getSessionDocumentTitle(session);
     extensionTitleRef.current = null;
     fastModeTitleSuffixRef.current = null;
     applyDocumentTitle();
     if (session) {
       sessionIdRef.current = session.id;
-      loadSession(session.id, true, true, undefined, opts.initialSessionData).then((agentState) => {
-        if (cancelled) return;
-        // The state endpoint does not start idle sessions. Fetching tools does:
-        // wait for the actual restored loadout rather than showing the initial
-        // full placeholder until this session is opened a second time.
+      loadSession(session.id, true, true, undefined, opts.initialSessionData, controller.signal).then((agentState) => {
+        if (controller.signal.aborted) return;
         if (agentState?.running) {
           if (agentState.state?.isStreaming || agentState.state?.isPromptRunning) {
             const runId = agentRunRef.current.ensureRunning();
@@ -2152,15 +2147,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (agentState.state.extensionWidgets !== undefined) setExtensionWidgets(agentState.state.extensionWidgets ?? []);
           if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
         }
-        // Keep the selected session connected even while idle. Besides
-        // streaming agent events, this lets extensions synchronize browser UI
-        // during session_start (for example, a session-title extension can
-        // restore the document title when the user switches sessions).
-        void connectEvents(session.id, true);
+        // Opening an ordinary SSE stream starts a cold runtime. Live wrappers
+        // and passive child streams need an immediate connection instead.
+        const connect = () => {
+          if (controller.signal.aborted || sessionIdRef.current !== session.id
+            || eventSourceRef.current || inputRequestRef.current) return;
+          void connectEvents(session.id, true);
+        };
+        if (agentState?.running || session.subagent) connect();
+        else prewarm = setTimeout(connect, HISTORY_PREWARM_DELAY_MS);
       });
     }
     return () => {
-      cancelled = true;
+      controller.abort();
+      clearTimeout(prewarm);
       eventConnectionEpochRef.current += 1;
       eventSourceRef.current?.close();
       eventSourceRef.current = null;
@@ -2183,14 +2183,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange);
   }, [data?.tree, activeLeafId, handleLeafChange, onBranchDataChange]);
 
-  // Load model list
+  // Keep provider discovery behind the initial transcript request. A cached
+  // picker is still available synchronously, and new chats have no history.
+  const waitingForHistory = loading && data === null;
   useEffect(() => {
+    if (waitingForHistory) return;
     const controller = new AbortController();
-    loadModels(controller.signal).catch((e) => {
-      if (e instanceof DOMException && e.name === "AbortError") return;
+    const reload = () => loadModels(controller.signal).catch(() => {
+      // Discovery failure leaves the last usable display snapshot in place.
     });
-    return () => controller.abort();
-  }, [loadModels, modelsRefreshKey, modelCatalogRevision]);
+    const unsubscribe = onChatModelsInvalidated(modelCwd, reload);
+    void reload();
+    return () => { unsubscribe(); controller.abort(); };
+  }, [waitingForHistory, modelCwd, loadModels, modelsRefreshKey, modelCatalogRevision]);
 
   // Compact error auto-dismiss
   useEffect(() => {
@@ -2225,7 +2230,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, entryIds, entryTimestamps, streamState,
-    agentRunning, inputSending: inputPending, modelSelectionPending, promptGeneration, modelNames, modelProviders, modelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, thinkingLevel,
+    agentRunning, inputSending: inputPending, modelSelectionPending, modelDefaultsPending, catalogLoading, promptGeneration, modelNames, modelProviders, modelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, thinkingLevel,
     openRouterCatalog, modelCatalogError, modelScopeDiagnostics, modelsRefreshing, modelsRefreshError, refreshOpenRouterModels,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, selectedModelInfo, routedModel: routedModelInfo, selectionNotice, sessionStats,
