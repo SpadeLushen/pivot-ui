@@ -128,7 +128,16 @@ type OAuthLoginState =
   | { phase: "idle" }
   | { phase: "connecting" }
   | { phase: "auth"; url: string; instructions: string | null; token: string }
-  | { phase: "device_code"; userCode: string; verificationUri: string; openBrowserOnConfirm: boolean; copyCodeOnConfirm: boolean; intervalSeconds: number | null; expiresInSeconds: number | null }
+  | {
+      phase: "device_code";
+      userCode: string;
+      verificationUri: string;
+      verificationUriComplete?: string;
+      openBrowserOnConfirm: boolean;
+      copyCodeOnConfirm: boolean;
+      intervalSeconds: number | null;
+      expiresInSeconds: number | null;
+    }
   | { phase: "prompt"; message: string; placeholder: string | null; token: string; inputType?: string }
   | { phase: "select"; message: string; options: { id: string; label: string }[]; token: string }
   | { phase: "progress"; message: string }
@@ -845,7 +854,8 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
       const data = JSON.parse(e.data) as {
         type: string; url?: string; instructions?: string | null;
         token?: string; message?: string; placeholder?: string | null;
-        userCode?: string; verificationUri?: string; openBrowserOnConfirm?: boolean; copyCodeOnConfirm?: boolean;
+        userCode?: string; verificationUri?: string; verificationUriComplete?: string;
+        openBrowserOnConfirm?: boolean; copyCodeOnConfirm?: boolean;
         intervalSeconds?: number | null; expiresInSeconds?: number | null;
         options?: { id: string; label: string }[];
         inputType?: string; links?: { url: string; label?: string }[];
@@ -860,6 +870,7 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
           phase: "device_code",
           userCode: data.userCode!,
           verificationUri: data.verificationUri!,
+          verificationUriComplete: data.verificationUriComplete,
           openBrowserOnConfirm: data.openBrowserOnConfirm !== false,
           copyCodeOnConfirm: data.copyCodeOnConfirm !== false,
           intervalSeconds: data.intervalSeconds ?? null,
@@ -951,6 +962,9 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
     } else setCodeCopy(fallback() ? "copied" : "failed");
   }, []);
 
+  const prefilledUri = loginState.phase === "device_code" && loginState.openBrowserOnConfirm
+    ? loginState.verificationUriComplete : undefined;
+  const copyOnOpen = loginState.phase === "device_code" && loginState.copyCodeOnConfirm && !prefilledUri;
   const isWorking = loginState.phase === "connecting" || loginState.phase === "progress" ||
     loginState.phase === "auth" || loginState.phase === "device_code" ||
     loginState.phase === "prompt" || loginState.phase === "select";
@@ -1037,9 +1051,11 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
         )}
         {loginState.phase === "device_code" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-              {t("auth.deviceCodeInstructions")}
-            </p>
+            {!prefilledUri && (
+              <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                {t("auth.deviceCodeInstructions")}
+              </p>
+            )}
             <div style={{ padding: "8px 10px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text)", fontSize: 16, fontWeight: 700, fontFamily: "var(--font-mono)", letterSpacing: 0, userSelect: "all" }}>
               {loginState.userCode}
             </div>
@@ -1047,11 +1063,11 @@ function OAuthDetail({ provider, onRefresh }: { provider: OAuthProvider; onRefre
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 {loginState.openBrowserOnConfirm ? (
                   <a
-                    href={loginState.verificationUri} target="_blank" rel="noopener noreferrer"
-                    onClick={() => { if (loginState.copyCodeOnConfirm) copyDeviceCode(loginState.userCode); }}
+                    href={prefilledUri ?? loginState.verificationUri} target="_blank" rel="noopener noreferrer"
+                    onClick={copyOnOpen ? () => copyDeviceCode(loginState.userCode) : undefined}
                     style={{ padding: "6px 12px", background: "var(--accent)", borderRadius: 5, color: "#fff", fontSize: 12, fontWeight: 600, textDecoration: "none" }}
                   >
-                    {t(loginState.copyCodeOnConfirm ? "auth.copyCodeAndOpen" : "auth.openVerificationPage")}
+                    {t(copyOnOpen ? "auth.copyCodeAndOpen" : "auth.openVerificationPage")}
                   </a>
                 ) : (
                   <button type="button" onClick={() => copyDeviceCode(loginState.userCode)}

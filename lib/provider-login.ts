@@ -37,10 +37,15 @@ export async function providerLoginDeviceId(): Promise<string> {
   })();
 }
 /** Only known safe diagnostics reach the browser; SDK errors may contain token bodies. */
-export function providerLoginError(error: unknown): string {
+export function providerLoginError(provider: string, error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   const keys = ["auth.loginBusy", "auth.loginExpired", "auth.deviceIdFailed", "auth.credentialsChanged", "auth.replaceApiKey"];
   if (keys.includes(message)) return message;
+  if (provider === "google-ai-ultra" && [
+    "State mismatch",
+    "Expected the full address from the browser's address bar",
+    "Missing authorization code",
+  ].includes(message)) return "auth.invalidGoogleUltraCallback";
   if (/Port 1455 is in use/i.test(message)) return "auth.callbackPortBusy";
   if (/access_denied|authorization was denied/i.test(message)) return "auth.authorizationDenied";
   if (/OAuth state mismatch|Missing OAuth state|issued client ID|full callback URL|pasted callback URL/i.test(message)) return "auth.invalidCallback";

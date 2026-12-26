@@ -535,6 +535,7 @@ const zh: Record<string, string> = {
   "auth.callbackPortBusy": "回调端口 1455 已被占用，请先完成或取消另一项 ChatGPT／Codex 登录后重试。没有停止任何现有进程。",
   "auth.authorizationDenied": "授权被拒绝，未保存新凭据。",
   "auth.invalidCallback": "授权输入无效，请粘贴本次登录的代码或完整回调 URL。Sign in with ChatGPT 的 URL 必须包含 state 和 client_id。",
+  "auth.invalidGoogleUltraCallback": "Google AI Ultra 回调地址无效。请重新登录，并从浏览器地址栏复制新的完整回调 URL。",
   "auth.loginFailed": "授权失败，请检查账户和网络后重试。",
   "auth.connectionLost": "登录连接已中断，请重新开始。",
   "auth.savedReloadFailed": "凭据已保存，但模型目录刷新失败，请刷新模型后重试。",

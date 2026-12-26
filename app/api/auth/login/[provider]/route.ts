@@ -8,10 +8,16 @@ import { beginProviderLogin, providerLoginDeviceId, providerLoginError } from "@
 import { notifyMcpConfigurationChanged } from "@/lib/session-resource-events";
 
 export const dynamic = "force-dynamic";
+
+function optionalAuthUrl(value: string | undefined): string | undefined {
+  const url = value && URL.parse(value);
+  return url && (url.protocol === "http:" || url.protocol === "https:") ? url.href : undefined;
+}
+
 function authUrl(value: string): string {
-  const url = new URL(value);
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Invalid authorization URL");
-  return url.href;
+  const url = optionalAuthUrl(value);
+  if (!url) throw new Error("Invalid authorization URL");
+  return url;
 }
 
 // Ephemeral registry: each provider-bound prompt owns a one-use token.
@@ -190,6 +196,7 @@ export async function GET(
                   type: "device_code",
                   userCode: event.userCode,
                   verificationUri: authUrl(event.verificationUri),
+                  verificationUriComplete: optionalAuthUrl(event.verificationUriComplete),
                   openBrowserOnConfirm: event.openBrowserOnConfirm,
                   copyCodeOnConfirm: event.copyCodeOnConfirm,
                   intervalSeconds: event.intervalSeconds ?? null,
@@ -251,7 +258,7 @@ export async function GET(
           send(controller, { type: "info", message: "auth.savedReloadFailed" });
           send(controller, { type: "success" });
         } else if (!expired && !abort.signal.aborted) {
-          send(controller, { type: "error", message: providerLoginError(err) });
+          send(controller, { type: "error", message: providerLoginError(provider, err) });
         }
       } finally {
         cleanup(); clearTimeout(timeout); clearInterval(heartbeat);

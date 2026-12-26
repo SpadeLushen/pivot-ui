@@ -533,6 +533,7 @@ const en: Record<string, string> = {
   "auth.callbackPortBusy": "Callback port 1455 is occupied. Finish or cancel the other ChatGPT/Codex login and retry. No existing process was stopped.",
   "auth.authorizationDenied": "Authorization was denied. No new credentials were saved.",
   "auth.invalidCallback": "Invalid authorization input. Paste the code or complete callback URL from this login attempt. For Sign in with ChatGPT, the URL must include state and client_id.",
+  "auth.invalidGoogleUltraCallback": "Invalid Google AI Ultra callback URL. Sign in again and paste the new redirect URL in full from your browser’s address bar.",
   "auth.loginFailed": "Authorization failed. Check your account and network, then try again.",
   "auth.connectionLost": "The login connection was interrupted. Start again.",
   "auth.savedReloadFailed": "Credentials were saved, but the model catalog could not refresh. Refresh Models to retry.",
