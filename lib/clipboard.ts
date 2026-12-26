@@ -7,11 +7,16 @@ export function copyText(text: string): Promise<void> {
     ta.value = text;
     ta.style.position = "fixed";
     ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    document.body.removeChild(ta);
-    return Promise.resolve();
+    // Outside a native modal the document is inert, including fallback textareas.
+    const previous = document.activeElement;
+    (previous?.closest("dialog[open]") ?? document.body).appendChild(ta);
+    try {
+      ta.select();
+      return document.execCommand("copy") ? Promise.resolve() : Promise.reject();
+    } finally {
+      ta.remove();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    }
   } catch {
     return Promise.reject();
   }

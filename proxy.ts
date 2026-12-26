@@ -9,6 +9,17 @@ export function proxy(request: NextRequest) {
 
   const { pathname, search } = request.nextUrl;
   const authenticated = isGatewaySessionValid(request.cookies.get(GATEWAY_SESSION_COOKIE)?.value);
+  // The public protocol guide contains no session data or credentials.
+  if (pathname === "/share-api.md") return NextResponse.next();
+  // These handlers use only a session-scoped Bearer token, never the gateway cookie.
+  if (pathname === "/api/share" || pathname === "/api/share/events") return NextResponse.next();
+  if (pathname === "/share") {
+    const response = NextResponse.next();
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'; img-src 'self' data:");
+    return response;
+  }
   if (pathname === LOGIN_PATH) {
     return authenticated
       ? NextResponse.redirect(new URL("/", request.url))
@@ -26,5 +37,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: ["/api/:path*", "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

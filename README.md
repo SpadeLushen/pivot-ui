@@ -95,9 +95,26 @@ PIVOT_UI_NO_OPEN=1 pivot-ui       # useful for a background service
 
 ## Gateway authentication
 
-Every page and API requires a gateway token. On startup, `PIVOT_GATEWAY_TOKEN` takes precedence when configured; otherwise Pivot UI reads `~/.pivot-ui/gateway-token`, creating it when absent. The startup log identifies the active source. Open Pivot UI and enter that value on the login page.
+Workspace pages and APIs require gateway authentication. The guest page and its two API routes use separate, session-scoped links. On startup, `PIVOT_GATEWAY_TOKEN` takes precedence when configured; otherwise Pivot UI reads `~/.pivot-ui/gateway-token`, creating it when absent. The startup log identifies the active source. Open Pivot UI and enter that value on the login page.
 
 The signed session does not expire server-side and its cookie expires in year 9999, though browsers can impose a shorter storage limit. It remains valid until browser data is cleared or the active gateway token changes. Treat the token like a password: anyone with it can access the local sessions, workspace files, and terminals exposed by this server.
+
+## Share a session
+
+Open a saved session and select **Share** in the toolbar. Choose **Read-only** or **Can send messages**, then set a deadline (local time) or an idle timeout in minutes. Each link is independent. Reopen **Share** → **Active shares** to copy the Web URL or Agent prompt without extending the deadline. Select **Revoke** and confirm to end access. Use an HTTPS address the recipient can reach.
+
+Select **Edit** on an active share to change access or expiration without replacing its URL or token. Open guest pages and live API streams receive permission changes. Changing access alone preserves the deadline. Switching to idle expiry or changing the idle duration starts a new countdown when you save. Expired and revoked shares cannot be edited.
+
+For links created before copying was supported, the first copy gives you an alternate URL for the same share. The original URL still works. Both follow the same permissions, expiry and revocation.
+
+Guests see user and assistant messages on the current branch, including future messages. They cannot open child sessions, browse files, change settings or run commands through the API. **Only give write access to people you trust**: a prompt can still cause the session's Agent to use its normal tools, change files or spawn children. Expiry or revocation ends access without cancelling accepted work.
+
+For an external agent, copy the **External Agent prompt**. It directs the agent to the [API guide](public/share-api.md) at `/share-api.md` on this server. The guide is public; the prompt contains the secret. For manual access, use the part after `/share#` as `Authorization: Bearer <token>`:
+
+- `GET /api/share` reads the conversation. `GET /api/share/events` streams SSE. Replace history on `snapshot`; on `update`, append `messages` and replace `partial` and `running`. Stop on `unavailable` or HTTP 401.
+- `POST /api/share` accepts JSON `{"message":"Hello"}` or `multipart/form-data` with repeated `file` fields and an optional `message`. Responses: 202 accepted, 403 read-only, 409 busy, 413 over limit.
+- Guests with write access can pick, drop or paste up to 8 nonempty files per message. Total size is limited to the smaller of `maxAttachmentBytes` (default 10 MiB) and 20 MiB. The snapshot reports this as `maxUploadBytes`. PNG, JPEG, GIF and WebP are sent as images. Other files are saved under `~/.pivot-ui/attachments/` for the Agent; guests see filenames without download links.
+- Opening the link, interacting with the guest page, reading, opening a stream or sending renews an idle timeout. Passive streaming and automatic Web reconnects do not. API clients can use `HEAD /api/share` to register activity.
 
 ## Environment configuration
 

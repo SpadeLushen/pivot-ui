@@ -22,9 +22,9 @@ const I18nContext = createContext<I18nContextValue>({
   t: (key: string) => key,
 });
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
+export function I18nProvider({ children, locale: fixedLocale }: { children: React.ReactNode; locale?: Locale }) {
   const { preferences, updatePreferences } = usePreferences();
-  const locale = preferences.locale;
+  const locale = fixedLocale ?? preferences.locale;
 
   const setLocale = useCallback((newLocale: Locale) => {
     void updatePreferences({ locale: newLocale }).catch(() => undefined);
@@ -33,13 +33,11 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {
       const dict = translations[locale] ?? translations.en;
-      let text = dict[key] ?? key;
-      if (params) {
-        for (const [k, v] of Object.entries(params)) {
-          text = text.replace(`\${${k}}`, String(v));
-        }
-      }
-      return text;
+      const text = dict[key] ?? key;
+      if (!params) return text;
+      return text.replace(/\$\{([^{}]+)\}/g, (placeholder, name: string) =>
+        Object.hasOwn(params, name) ? String(params[name]) : placeholder,
+      );
     },
     [locale],
   );

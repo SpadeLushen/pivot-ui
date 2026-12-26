@@ -10,6 +10,8 @@ import { SessionSidebar } from "./SessionSidebar";
 import { ChatWindow, type CompactionControls } from "./ChatWindow";
 import { MessageSearchButton } from "./ChatMessageSearch";
 import { SettingsModal } from "./SettingsModal";
+import { ShareButton } from "./ShareViews";
+import { ShareDialog } from "./ShareDialog";
 import { SkillsConfig } from "./SkillsConfig";
 import { ToolsConfig } from "./McpConfig";
 import { SkillPacksModal } from "./SkillPacksModal";
@@ -189,6 +191,7 @@ export function AppShell() {
   const [childTitleUpdate, setChildTitleUpdate] = useState<{ sessionId: string; name: string | undefined; seq: number } | null>(null);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<SessionInfo | null>(null);
   const showTps = preferences["tps-enabled"];
   const showTurnTps = preferences["turn-tps-enabled"];
   const showCost = preferences["cost-enabled"];
@@ -995,6 +998,10 @@ export function AppShell() {
                 <History size={13} strokeWidth={1.8} aria-hidden="true" style={{ color: selectedSession ? "var(--text-muted)" : "var(--text-dim)", flexShrink: 0 }} />
                 {!isMobile && <span>{t("app.fullHistory")}</span>}
               </button>
+              {selectedSession && <ShareButton isMobile={isMobile} onClick={() => {
+                setActiveTopPanel(null);
+                setShareTarget(selectedSession);
+              }} />}
               <BranchNavigator
                 tree={branchTree}
                 activeLeafId={branchActiveLeafId}
@@ -1548,6 +1555,8 @@ export function AppShell() {
         }}
       />
     </div>
+    {shareTarget && <ShareDialog key={shareTarget.id} sessionId={shareTarget.id}
+      title={sessionTitle(shareTarget)} onClose={() => setShareTarget(null)} />}
     {settingsOpen && <SettingsModal workspaceCwd={rightPanelCwd} onClose={() => { setSettingsOpen(false); setModelsRefreshKey((k) => k + 1); }} onModelsChanged={() => setModelsRefreshKey((k) => k + 1)} showTps={showTps} onTpsToggle={handleTpsToggle} showTurnTps={showTurnTps} onTurnTpsToggle={handleTurnTpsToggle} showCost={showCost} onCostToggle={handleCostToggle} timeFormat={timeFormat} onTimeFormatChange={handleTimeFormatChange} enterBehavior={enterBehavior} onEnterBehaviorChange={handleEnterBehaviorChange} />}
     {skillsConfigOpen && (activeCwd ?? selectedSession?.cwd ?? newSessionCwd) && (
       <SkillsConfig

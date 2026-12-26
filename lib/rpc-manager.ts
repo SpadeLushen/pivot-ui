@@ -244,7 +244,10 @@ export class AgentSessionWrapper {
     if(this.isRunning()||this.hasPendingInteraction())this.retireChildAtIdle=true;
     else this.destroy();
   }
-  private partialChildMessage?: AgentEvent;
+  private partialMessage?: AgentEvent;
+  get streamingMessage(): unknown {
+    return this.partialMessage?.message;
+  }
   private childToolEvents = new Map<string,AgentEvent>();
   hasPendingInteraction() {return this.pendingUiRequests.size>0 || this.activeCustomUis.size>0;}
   notifyChildQueue() {this.emit({type:"queue_update",steering:[],followUp:queuedChild(this.sessionId)});}
@@ -431,10 +434,11 @@ export class AgentSessionWrapper {
       else this.refreshWorkspacePacksInBackground();
     });
     this.unsubscribe = this.inner.subscribe((event: AgentEvent) => {
+      // Late subscribers can join an in-progress reply without replaying raw tool or UI events.
+      if (event.type === "message_update" || event.type === "message_start") this.partialMessage = event;
+      if (event.type === "message_end" || event.type === "agent_start" || event.type === "agent_settled") this.partialMessage = undefined;
       if(this.child) {
-        if(event.type==="agent_start"||event.type==="agent_settled"){this.partialChildMessage=undefined;this.childToolEvents.clear();}
-        if(event.type==="message_update"||event.type==="message_start")this.partialChildMessage=event;
-        if(event.type==="message_end")this.partialChildMessage=undefined;
+        if(event.type==="agent_start"||event.type==="agent_settled")this.childToolEvents.clear();
         if(event.type==="tool_execution_start"||event.type==="tool_execution_update")this.childToolEvents.set(String(event.toolCallId)+event.type,event);
         if(event.type==="tool_execution_end")for(const type of ["tool_execution_start","tool_execution_update"])this.childToolEvents.delete(String(event.toolCallId)+type);
       }
@@ -667,7 +671,7 @@ export class AgentSessionWrapper {
     for (const event of this.pendingUiRequests.values()) listener(event);
     if(this.child && this.inner.isStreaming) {
       listener({type:"agent_start"});
-      if(this.partialChildMessage) listener(this.partialChildMessage);
+      if(this.partialMessage) listener(this.partialMessage);
       for(const e of this.childToolEvents.values())listener(e);
     }
     // Extension startup can finish before the SSE route has attached its
@@ -710,7 +714,7 @@ export class AgentSessionWrapper {
     this.onDestroyCallback = cb;
   }
 
-  async send(command: Record<string, unknown>): Promise<unknown> {
+  async send(command: Record<string, unknown>, beforePrompt?: () => void): Promise<unknown> {
     this.resetIdleTimer();
     const type = command.type as string;
     if(this.child){
@@ -727,6 +731,7 @@ export class AgentSessionWrapper {
         // Pin a live registration while queued. On cold start, session_start
         // can still register commands; resolve after binding in the FIFO.
         if (slash && this.extensionsBound) slash.expected = resolveChildCommand(message, this.inner, slash.expected)?.invocationName;
+        beforePrompt?.();
         return submitChild(this.inner.sessionManager, { text: message, parent: false, images, slash, requestId });
       }
       if(type==="abort"){await stopChild(this.sessionId,"user_stop");return null;}
@@ -754,6 +759,8 @@ export class AgentSessionWrapper {
 
     switch (type) {
       case "prompt": {
+        // Recheck any temporary authority after extension and tool loading.
+        beforePrompt?.();
         const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
         const streamingBehavior = command.streamingBehavior === "steer" || command.streamingBehavior === "followUp"
           ? command.streamingBehavior : undefined;
@@ -806,6 +813,7 @@ export class AgentSessionWrapper {
           // Only the preflight acknowledgement is awaited by HTTP. The SDK
           // promise remains observed until its run/command actually completes.
           void Promise.resolve().then(() => this.inner.prompt(command.message as string, {
+            ...(command.literalInput === true ? { expandPromptTemplates: false } : {}),
             ...(promptImages?.length ? { images: promptImages } : {}),
             ...(streamingBehavior ? { streamingBehavior } : {}),
             source: "rpc",

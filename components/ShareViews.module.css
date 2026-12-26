@@ -1,0 +1,1524 @@
+/* Toolbar trigger button (fits beside AppShell Full history button) */
+.toolbarButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  border-top: 2px solid transparent;
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  transition: color 0.1s ease, background 0.1s ease;
+}
+
+.toolbarButton:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.toolbarButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--text);
+}
+
+/* Share management dialog panel (rendered inside parent-controlled <dialog>) */
+.dialog {
+  --share-warn-fg: #b45309;
+  --share-warn-bg: rgba(217, 119, 6, 0.11);
+  --share-warn-border: rgba(217, 119, 6, 0.34);
+  --share-danger-fg: #dc2626;
+  --share-danger-bg: rgba(220, 38, 38, 0.08);
+  --share-danger-border: rgba(220, 38, 38, 0.28);
+  --share-danger-solid: #dc2626;
+  --share-danger-solid-hover: #b91c1c;
+  --share-ok-fg: #15803d;
+  --share-ok-bg: rgba(22, 163, 74, 0.11);
+  --share-ok-border: rgba(22, 163, 74, 0.36);
+
+  width: min(500px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--overlay-border);
+  border-radius: 12px;
+  background: var(--overlay-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+}
+
+:global(html.dark) .dialog {
+  --share-warn-fg: #fbbf24;
+  --share-warn-bg: rgba(245, 158, 11, 0.15);
+  --share-warn-border: rgba(245, 158, 11, 0.36);
+  --share-danger-fg: #f87171;
+  --share-danger-bg: rgba(248, 113, 113, 0.13);
+  --share-danger-border: rgba(248, 113, 113, 0.34);
+  --share-danger-solid: #dc2626;
+  --share-danger-solid-hover: #b91c1c;
+  --share-ok-fg: #4ade80;
+  --share-ok-bg: rgba(74, 222, 128, 0.14);
+  --share-ok-border: rgba(74, 222, 128, 0.38);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.dialogHeadingGroup {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dialogHeadingIcon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--bg-selected);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.dialogTitleWrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.dialogSessionTitle {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.iconButton:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editFormShell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shareFormFields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.editTargetCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.editTargetTimes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.editTargetCreated {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.optionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.optionCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.optionCard:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.optionCard:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.optionCard:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.optionCardSelected {
+  border-color: var(--accent);
+  background: var(--bg-selected);
+}
+
+.optionCardWarn.optionCardSelected {
+  border-color: var(--share-warn-border);
+  background: var(--share-warn-bg);
+}
+
+.optionCardTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.riskTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--share-warn-border);
+  background: var(--share-warn-bg);
+  color: var(--share-warn-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.inputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.textInput {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 13px;
+  font-family: var(--font-mono);
+  color-scheme: light;
+}
+
+:global(html.dark) .textInput {
+  color-scheme: dark;
+}
+
+.textInput:focus {
+  border-color: var(--accent);
+}
+
+.textInput:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.unitLabel {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--share-danger-border);
+  border-radius: 8px;
+  background: var(--share-danger-bg);
+  color: var(--share-danger-fg);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.errorBanner > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.primaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.primaryButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sectionDivider {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.countBadge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.emptyLinks {
+  padding: 14px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
+.linkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.linkRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.linkRowConfirming {
+  border-color: var(--share-danger-border);
+  background: var(--share-danger-bg);
+}
+
+.linkMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.linkBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.accessBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.accessRead {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.accessWrite {
+  background: var(--share-warn-bg);
+  border: 1px solid var(--share-warn-border);
+  color: var(--share-warn-fg);
+}
+
+.idleChip {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.expiryText {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.linkTimes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.linkActionBar,
+.linkConfirmBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.linkRowConfirming .linkConfirmBar {
+  border-top-color: var(--share-danger-border);
+}
+
+.linkCopyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.linkManageActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.linkActionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--overlay-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.linkActionButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.linkActionButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.linkActionButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.linkActionCopied,
+.linkActionCopied:hover:not(:disabled) {
+  border-color: var(--share-ok-border);
+  background: var(--share-ok-bg);
+  color: var(--share-ok-fg);
+}
+
+.revokeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 64px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.revokeButton:hover:not(:disabled) {
+  border-color: var(--share-danger-border);
+  background: var(--share-danger-bg);
+  color: var(--share-danger-fg);
+}
+
+.revokeButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.revokeButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.confirmQuestion {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--share-danger-fg);
+  line-height: 1.35;
+}
+
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.confirmRevokeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--share-danger-solid);
+  border-radius: 6px;
+  background: var(--share-danger-solid);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease, opacity 0.12s ease;
+}
+
+.confirmRevokeButton:hover:not(:disabled) {
+  border-color: var(--share-danger-solid-hover);
+  background: var(--share-danger-solid-hover);
+}
+
+.confirmRevokeButton:focus-visible {
+  outline: 2px solid var(--share-danger-fg);
+  outline-offset: 2px;
+}
+
+.confirmRevokeButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cancelButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 64px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--overlay-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.cancelButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.cancelButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cancelButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.linkRowError {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--share-danger-border);
+  border-radius: 6px;
+  background: var(--share-danger-bg);
+  color: var(--share-danger-fg);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.linkRowError > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.resultSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.resultStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--share-ok-fg);
+}
+
+.copyBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.copyHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.copyButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.copyButton:hover {
+  background: var(--bg-hover);
+}
+
+.copyButtonDone {
+  border-color: var(--share-ok-fg);
+  background: var(--share-ok-bg);
+  color: var(--share-ok-fg);
+}
+
+.urlBox {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.urlBox:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.urlBoxIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0.78;
+}
+
+.promptBox {
+  margin: 0;
+  padding: 10px 11px;
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.dialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+
+.secondaryButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.secondaryButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.secondaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.editFooter {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.editCancelButton,
+.editSaveButton {
+  height: 34px;
+  white-space: nowrap;
+}
+
+.editCancelButton {
+  min-width: 76px;
+}
+
+/* Standalone guest page (SharedChatView) */
+.guestPage {
+  --share-warn-fg: #b45309;
+  --share-warn-bg: rgba(217, 119, 6, 0.11);
+  --share-warn-border: rgba(217, 119, 6, 0.34);
+  --share-danger-fg: #dc2626;
+  --share-danger-bg: rgba(220, 38, 38, 0.08);
+  --share-danger-border: rgba(220, 38, 38, 0.28);
+  --share-ok-fg: #16a34a;
+
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  background: var(--app-canvas);
+  color: var(--text);
+  overflow: hidden;
+}
+
+:global(html.dark) .guestPage {
+  --share-warn-fg: #fbbf24;
+  --share-warn-bg: rgba(245, 158, 11, 0.15);
+  --share-warn-border: rgba(245, 158, 11, 0.36);
+  --share-danger-fg: #f87171;
+  --share-danger-bg: rgba(248, 113, 113, 0.13);
+  --share-danger-border: rgba(248, 113, 113, 0.34);
+  --share-ok-fg: #4ade80;
+}
+
+.guestHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 18px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.guestTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.guestTitleIcon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.guestTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guestBadges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.statusConnected .statusDot {
+  background: var(--share-ok-fg);
+}
+
+.statusReconnecting .statusDot,
+.statusConnecting .statusDot {
+  background: var(--share-warn-fg);
+  animation: sharePulse 1.3s ease-in-out infinite;
+}
+
+.statusUnavailable .statusDot {
+  background: var(--share-danger-fg);
+}
+
+.guestErrorBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--share-danger-border);
+  background: var(--share-danger-bg);
+  color: var(--share-danger-fg);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.guestScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-raised);
+}
+
+.guestInner {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 24px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.centerState {
+  min-height: 56dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.centerStateIcon {
+  color: var(--text-dim);
+}
+
+.centerStateTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.centerStateError {
+  max-width: 420px;
+  font-size: 12.5px;
+  color: var(--share-danger-fg);
+  overflow-wrap: anywhere;
+}
+
+.msgRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msgRowUser {
+  align-items: flex-end;
+}
+
+.msgRowAssistant {
+  align-items: flex-start;
+}
+
+.msgRoleLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 0 2px;
+}
+
+.userBubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(86%, 640px);
+  padding: 10px 14px;
+  border: 1px solid var(--user-border);
+  border-radius: 12px 12px 4px 12px;
+  background: var(--user-bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.userText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msgFileList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.msgFileChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--user-border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.msgFileIcon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.msgFileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistantBody {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 2px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.imageGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistantBody > .imageGrid:not(:first-child) {
+  margin-top: 8px;
+}
+
+.msgImage {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 280px;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  background: var(--bg-panel);
+}
+
+.runningRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.streamingDot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: sharePulse 1.1s ease-in-out infinite;
+}
+
+/* Safe standalone markdown styling */
+.safeMd {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.safeMd > *:first-child { margin-top: 0; }
+.safeMd > *:last-child { margin-bottom: 0; }
+.safeMd p { margin: 0 0 10px; }
+
+.safeMd h1,
+.safeMd h2,
+.safeMd h3,
+.safeMd h4,
+.safeMd h5,
+.safeMd h6 {
+  font-weight: 650;
+  margin: 14px 0 6px;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.safeMd h1 { font-size: 1.2em; }
+.safeMd h2 { font-size: 1.1em; }
+.safeMd h3 { font-size: 1.02em; }
+
+.safeMd ul,
+.safeMd ol {
+  padding-left: 22px;
+  margin: 6px 0 10px;
+}
+
+.safeMd ul > li { list-style-type: disc; }
+.safeMd ol > li { list-style-type: decimal; }
+.safeMd li { margin: 3px 0; }
+
+.safeMd blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--border);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.safeMd pre {
+  margin: 10px 0;
+  padding: 11px 13px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.safeMd code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.safeMd :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.safeMd hr {
+  border: none;
+  height: 1px;
+  margin: 14px 0;
+  background: var(--border);
+}
+
+.mdDisabledLink {
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.mdTableWrap {
+  width: 100%;
+  margin: 10px 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.safeMd table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 13px;
+}
+
+.safeMd th,
+.safeMd td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.safeMd tr:last-child td { border-bottom: none; }
+.safeMd th { background: var(--bg-panel); font-weight: 600; }
+
+/* Guest composer (write access only) */
+.composerDock {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+}
+
+.composerStack {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pendingFileList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 104px;
+  overflow-y: auto;
+}
+
+.pendingFileChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(280px, 100%);
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 4px 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--overlay-bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.pendingFileIcon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pendingFileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.pendingFileSize {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pendingFileRemove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.pendingFileRemove:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.pendingFileRemove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pendingFileRemove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.composerInner {
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--overlay-bg);
+}
+
+.composerInner:focus-within {
+  border-color: var(--accent);
+}
+
+.attachButton {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.attachButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.attachButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.attachButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composerInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 160px;
+  field-sizing: content;
+  padding: 5px 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.composerInput:focus-visible {
+  outline: none;
+}
+
+.composerInput::placeholder {
+  color: var(--text-dim);
+}
+
+.sendButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+
+.sendButton:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.sendButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.spin {
+  animation: shareSpin 0.9s linear infinite;
+}
+
+@keyframes sharePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes shareSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusReconnecting .statusDot,
+  .statusConnecting .statusDot,
+  .streamingDot,
+  .spin {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px);
+  }
+  .optionGrid {
+    grid-template-columns: 1fr;
+  }
+  .linkActionButton,
+  .revokeButton,
+  .confirmRevokeButton,
+  .cancelButton {
+    height: 32px;
+  }
+  .editCancelButton,
+  .editSaveButton {
+    flex: 1 1 auto;
+    height: 36px;
+  }
+  .guestHeader {
+    padding: 0 12px;
+  }
+  .guestInner {
+    padding: 16px 12px 24px;
+    gap: 16px;
+  }
+  .userBubble {
+    max-width: 92%;
+  }
+  .composerDock {
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  }
+  .pendingFileChip {
+    max-width: 100%;
+    min-height: 34px;
+    padding: 3px 4px 3px 10px;
+  }
+  .pendingFileRemove {
+    width: 28px;
+    height: 28px;
+  }
+}
